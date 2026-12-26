@@ -81,3 +81,10 @@ Cephes Math Library:
 
 The logarithm of the gamma function in src/math/lgamma.go originates from
 FreeBSD's lib/msun/src/e_lgamma_r.c (SunPro copyright notice above).
+
+core/src/go_json.cc
+-------------------
+
+Formatting and escaping rules follow Go's standard library (go1.26.6):
+  - src/encoding/json/encode.go (BSD-3-Clause notice above)
+Copyright 2010 The Go Authors. All rights reserved.
