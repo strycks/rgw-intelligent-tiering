@@ -140,7 +140,7 @@ void run_stop_point(StopPoint point) {
               PushStatus::kAccepted);
   }
   if (point == StopPoint::kFullLane) {
-    for (const char* key : {"k0", "k1", "k2"}) {
+    for (const char* key : {"k0", "k1", "k2", "k3"}) {
       ASSERT_EQ(queue.push(must_reserve(inflight, {1, {"", "b1"}, 0, 0, key})),
                 PushStatus::kAccepted);
     }
@@ -230,8 +230,13 @@ void run_stop_point(StopPoint point) {
     EXPECT_TRUE(saw_pending);
   }
 
-  // Drain any unpopped queue items; no reservation may remain leaked.
-  while (queue.pop().item.has_value()) {
+  // As in Go, jobs still queued after grace expires get no log line and stay scheduled.
+  // Drain them here to release their reservations.
+  if (point == StopPoint::kFullLane) {
+    EXPECT_GT(queue.size(), 0U);
+  }
+  while (auto item = queue.pop().item) {
+    EXPECT_EQ(pools.get(FakePool::Schedule, "1..b1.0.0", item->job().key), "1");
   }
   EXPECT_EQ(inflight.size(), 0U);
 }

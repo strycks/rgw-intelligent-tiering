@@ -44,6 +44,9 @@ class ThreadGroup {
   void join();
 
  private:
+  friend struct ThreadGroupTestPeer;
+  void finish();
+
   std::mutex mutex_;
   std::condition_variable_any done_cv_;
   std::size_t active_ = 0;

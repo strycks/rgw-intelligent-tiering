@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <ios>
 #include <latch>
 #include <memory>
@@ -33,6 +34,7 @@
 #include "tiering/agent/pending_cache.h"
 #include "tiering/agent/reaper.h"
 #include "tiering/agent/scheduler.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/agent/worker.h"
 #include "tiering/bounded_queue.h"
 #include "tiering/clock.h"
@@ -40,6 +42,25 @@
 #include "tiering/fake_pools.h"
 #include "tiering/store.h"
 #include "tiering/transition.h"
+
+namespace tiering::agent {
+
+struct ThreadGroupTestPeer {
+  static std::size_t slots(const ThreadGroup& group) { return group.threads_.size(); }
+};
+
+TEST(ThreadGroup, AllocatesSlotBeforeCallingStarter) {
+  ThreadGroup group;
+  group.start(
+      [&](std::function<void(std::stop_token)> fn) {
+        EXPECT_EQ(ThreadGroupTestPeer::slots(group), 1U);
+        return std::jthread(std::move(fn));
+      },
+      [](const std::stop_token&) {});
+  group.join();
+}
+
+}  // namespace tiering::agent
 
 namespace tiering::agent::lifecycle_test {
 namespace {
@@ -745,6 +766,25 @@ TEST(Lifecycle, NullWorkerFailsWithoutWaitingForLane) {
   EXPECT_EQ(once_result.status, OnceStatus::kPassError);
 }
 
+TEST(ThreadGroup, FailedStartWakesIdleWaiter) {
+  ControlledClock clock{WallTime(0s)};
+  ThreadGroup group;
+  std::promise<bool> idle;
+  auto result = idle.get_future();
+  std::jthread waiter;
+  auto starter = [&](const std::function<void(std::stop_token)>&) -> std::jthread {
+    waiter = std::jthread([&] { idle.set_value(group.wait_until(clock, SteadyTime(1s))); });
+    while (clock.waiter_count() == 0) {
+      std::this_thread::yield();
+    }
+    throw std::runtime_error("spawn failed");
+  };
+  EXPECT_THROW(group.start(starter, [](const std::stop_token&) {}), std::runtime_error);
+  EXPECT_EQ(result.wait_for(2s), std::future_status::ready);
+  clock.advance(1s);
+  EXPECT_TRUE(result.get());
+}
+
 TEST(Lifecycle, ThreadStartFailureAtEveryPositionLeavesNothingRunning) {
   ControlledClock clock{WallTime(200s)};
   FakePools pools;
@@ -780,8 +820,19 @@ TEST(Lifecycle, ThreadStartFailureAtEveryPositionLeavesNothingRunning) {
     std::vector<std::unique_ptr<ScheduleStore>> stores;
     stores.push_back(pools.schedule());
     std::atomic<int> calls{0};
+    if (fail_at == 5) {
+      for (const char* key : {"a", "b"}) {
+        ASSERT_EQ(queue.push(must_reserve(inflight, {1, {"", "missing"}, 0, 0, key})),
+                  PushStatus::kAccepted);
+      }
+    }
     auto starter = [&](std::function<void(std::stop_token)> fn) -> std::jthread {
       if (++calls == fail_at) {
+        if (fail_at == 5) {
+          while (metrics.jobs_done.load() < 2) {
+            std::this_thread::yield();
+          }
+        }
         throw std::runtime_error("spawn failed");
       }
       return std::jthread(std::move(fn));
@@ -807,6 +858,12 @@ TEST(Lifecycle, ThreadStartFailureAtEveryPositionLeavesNothingRunning) {
                          stop.get_token());
     ASSERT_FALSE(res.has_value()) << "fail_at=" << fail_at;
     EXPECT_EQ(calls.load(), fail_at);
+    if (fail_at == 5) {
+      const auto lines = buf.parse_lines();
+      ASSERT_EQ(lines.size(), 2U);
+      EXPECT_EQ(lines.back()["event"], "drop_summary");
+      EXPECT_EQ(lines.back()["suppressed"], 1);
+    }
     EXPECT_EQ(clock.waiter_count(), 0U);
   }
 }
@@ -940,13 +997,22 @@ TEST(Lifecycle, StressDropsAndRandomStopsUnderTsan) {
       EXPECT_TRUE(res.has_value());
     });
 
+    while (metrics.jobs_pushed.load() == 0 || metrics.jobs_done.load() == 0) {
+      std::this_thread::yield();
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(rng() % 20));
     stop.request_stop();
     runner.join();
 
-    // Every emitted line must be complete, valid JSON.
-    const auto lines = buf.parse_lines();
-    EXPECT_GE(lines.size(), 0U);
+    std::uint64_t accounted = 0;
+    for (const auto& entry : buf.parse_lines()) {
+      if (entry["event"] == "job") {
+        ++accounted;
+      } else if (entry["event"] == "drop_summary") {
+        accounted += entry["suppressed"].get<std::uint64_t>();
+      }
+    }
+    EXPECT_EQ(accounted, metrics.jobs_done.load());
   }
 }
 

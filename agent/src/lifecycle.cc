@@ -236,6 +236,7 @@ Result<void> run(const LifecycleDeps& deps, const std::stop_token& stop) {
     }
     drop_log_stop.request_stop();
     drop_log_thread = {};
+    flush_drop_summaries(deps.clock, deps.logger, deps.drop_log);
     metrics_stop.request_stop();
     metrics_thread = {};
   };

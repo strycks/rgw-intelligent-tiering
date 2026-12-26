@@ -21,6 +21,8 @@ std::jthread spawn_thread(const ThreadStarter& starter, std::function<void(std::
 void ThreadGroup::start(const ThreadStarter& starter, std::function<void(std::stop_token)> fn) {
   {
     const std::scoped_lock lock(mutex_);
+    // Allocate before launch so a failed allocation can never join a running task.
+    threads_.emplace_back();
     ++active_;
   }
   try {
@@ -32,25 +34,24 @@ void ThreadGroup::start(const ThreadStarter& starter, std::function<void(std::st
         DoneGuard& operator=(const DoneGuard&) = delete;
         DoneGuard(DoneGuard&&) = delete;
         DoneGuard& operator=(DoneGuard&&) = delete;
-        ~DoneGuard() {
-          {
-            const std::scoped_lock lock(group->mutex_);
-            --group->active_;
-          }
-          group->done_cv_.notify_all();
-        }
+        ~DoneGuard() { group->finish(); }
       } guard{this};
       task(std::move(token));
     };
-    auto thread = spawn_thread(starter, std::move(entry));
-    threads_.push_back(std::move(thread));
+    threads_.back() = spawn_thread(starter, std::move(entry));
   } catch (...) {
-    {
-      const std::scoped_lock lock(mutex_);
-      --active_;
-    }
+    threads_.pop_back();
+    finish();
     throw;
   }
+}
+
+void ThreadGroup::finish() {
+  {
+    const std::scoped_lock lock(mutex_);
+    --active_;
+  }
+  done_cv_.notify_all();
 }
 
 bool ThreadGroup::wait_idle(const std::stop_token& stop) {
