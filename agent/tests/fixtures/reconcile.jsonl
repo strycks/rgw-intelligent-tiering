@@ -1,0 +1,6 @@
+{"ts":"1970-01-01T01:40:00Z","event":"reconcile_hint","dry_run":false,"tenant":"","bucket_instance":"b","shard_version":0,"shard":0,"key_hex":"6bff76","day":100,"inserted":true}
+{"ts":"1970-01-01T01:40:00Z","event":"reconcile_purge","dry_run":false,"tenant":"","bucket_instance":"bk","deleted_day":98,"state_oids":2,"counter_oids":2,"schedule_oids":1,"removed":5,"errors":0,"purged":true}
+{"event":"reconcile_summary","controls":2,"counter_oids":1,"keys":1,"hints":1,"errors":0,"deleted_buckets":1,"purge_due_buckets":1,"purged_buckets":1,"removed_oids":5,"counter_pages":1,"state_pages":1}
+{"ts":"1970-01-01T01:40:00Z","event":"reconcile_hint","dry_run":true,"tenant":"","bucket_instance":"b","shard_version":0,"shard":0,"key_hex":"6bff76","day":100,"inserted":false}
+{"ts":"1970-01-01T01:40:00Z","event":"reconcile_purge","dry_run":true,"tenant":"","bucket_instance":"bk","deleted_day":98,"state_oids":2,"counter_oids":2,"schedule_oids":1,"removed":0,"errors":0,"purged":false}
+{"event":"reconcile_summary","controls":2,"counter_oids":1,"keys":1,"hints":1,"errors":0,"deleted_buckets":1,"purge_due_buckets":1,"purged_buckets":0,"removed_oids":0,"counter_pages":1,"state_pages":1}

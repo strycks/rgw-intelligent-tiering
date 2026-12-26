@@ -5,6 +5,7 @@
 #include <expected>
 #include <ostream>
 #include <stop_token>
+#include <string>
 #include <vector>
 
 #include "tiering/agent/config.h"
@@ -19,8 +20,14 @@ struct ReconcileSummary {
   std::size_t keys = 0;
   std::size_t hints = 0;
   std::size_t errors = 0;
+  std::size_t deleted_buckets = 0;
+  std::size_t purge_due_buckets = 0;
+  std::size_t purged_buckets = 0;
+  std::size_t removed_oids = 0;
   std::size_t counter_pages = 0;
   std::size_t state_pages = 0;
+
+  Result<std::string> line() const;
 };
 struct ReconcileFailure {
   Error error;

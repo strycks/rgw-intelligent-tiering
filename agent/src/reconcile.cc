@@ -19,10 +19,12 @@
 #include "tiering/agent/job.h"
 #include "tiering/agent/metrics.h"
 #include "tiering/agent/object_oid.h"
+#include "tiering/agent/schedule_oid.h"
 #include "tiering/bucket_control.h"
 #include "tiering/error.h"
 #include "tiering/go_json.h"
 #include "tiering/identity.h"
+#include "tiering/policy.h"
 #include "tiering/rados_names.h"
 #include "tiering/store.h"
 #include "tiering/tiering_state.h"
@@ -48,6 +50,13 @@ struct Cursor {
 
 auto cancelled() { return fail(ErrorKind::kCancelled, "reconcile stopped"); }
 
+struct DueBucket {
+  std::int64_t deleted_day;
+  std::vector<std::string> schedule{};
+  std::vector<std::string> counters{};
+  std::vector<std::string> state{};
+};
+
 struct Scan {
   const Reconciler& r;
   bool dry_run;
@@ -58,6 +67,8 @@ struct Scan {
   ReconcileSummary summary{};
   std::map<BucketId, BucketControl> controls{};
   std::map<std::string, Group> groups{};
+
+  std::map<BucketId, DueBucket> due{};
 
   void log(GoJson::Object fields) {
     if (auto line = go_json_dump(GoJson::object(std::move(fields)))) {
@@ -112,6 +123,27 @@ struct Scan {
       return listed;
     }
     summary.controls = controls.size();
+    for (const auto& [id, ctl] : controls) {
+      if (stop.stop_requested()) {
+        return cancelled();
+      }
+      if (ctl.reshard_status == kControlStatusPurged) {
+        ++summary.deleted_buckets;
+      } else if (ctl.reshard_status == kControlStatusDeleted) {
+        ++summary.deleted_buckets;
+        if (!ctl.deleted_day) {
+          ++summary.errors;
+          continue;
+        }
+        auto day = add_days(*ctl.deleted_day, r.config.gc_after_days);
+        if (!day) {
+          ++summary.errors;
+        } else if (today >= *day) {
+          due.emplace(id, DueBucket{*ctl.deleted_day});
+        }
+      }
+    }
+    summary.purge_due_buckets = due.size();
     std::map<std::uint32_t, std::size_t> order;
     for (std::size_t i = 0; i < r.ingress_ids.size(); ++i) {
       order[r.ingress_ids[i]] = i;
@@ -124,6 +156,11 @@ struct Scan {
       const auto& id = parsed->state;
       auto it = controls.find(id.bucket);
       if (it == controls.end()) {
+        return {};
+      }
+      // Purge includes old shard layouts and retired ingress IDs.
+      if (auto found = due.find(id.bucket); found != due.end()) {
+        found->second.counters.emplace_back(oid);
         return {};
       }
       const auto& ctl = it->second;
@@ -293,6 +330,106 @@ struct Scan {
     }
   }
 
+  template <class Store>
+  Result<void> remove_all(Store& pool, const std::vector<std::string>& names) {
+    for (const auto& oid : names) {
+      if (limiter.wait(stop).stopped) {
+        return cancelled();
+      }
+      auto result = pool.remove_object(oid);
+      if (!result && result.error().kind == ErrorKind::kCancelled) {
+        return cancelled();
+      }
+      if (result) {
+        ++summary.removed_oids;
+      } else {
+        ++summary.errors;
+      }
+    }
+    return {};
+  }
+
+  Result<void> purge_bucket(const BucketId& id, const DueBucket& bucket) {
+    const auto errors = summary.errors;
+    const auto removed = summary.removed_oids;
+    bool purged = false;
+    if (!dry_run) {
+      if (auto result = remove_all(r.schedule, bucket.schedule); !result) {
+        return result;
+      }
+      if (auto result = remove_all(r.counters, bucket.counters); !result) {
+        return result;
+      }
+      if (auto result = remove_all(r.state, bucket.state); !result) {
+        return result;
+      }
+      // Leave DELETED on any failure so the next pass can finish this bucket.
+      if (summary.errors == errors) {
+        if (limiter.wait(stop).stopped) {
+          return cancelled();
+        }
+        auto result = r.control.mark_purged(id);
+        if (!result && result.error().kind == ErrorKind::kCancelled) {
+          return cancelled();
+        }
+        purged = result.has_value();
+        if (purged) {
+          ++summary.purged_buckets;
+        } else {
+          ++summary.errors;
+        }
+      }
+    }
+    log({{"ts", timestamp(r.clock.now())},
+         {"event", "reconcile_purge"},
+         {"dry_run", dry_run},
+         {"tenant", id.tenant},
+         {"bucket_instance", id.instance},
+         {"deleted_day", bucket.deleted_day},
+         {"state_oids", bucket.state.size()},
+         {"counter_oids", bucket.counters.size()},
+         {"schedule_oids", bucket.schedule.size()},
+         {"removed", summary.removed_oids - removed},
+         {"errors", summary.errors - errors},
+         {"purged", purged}});
+    return {};
+  }
+
+  Result<void> purge() {
+    auto states = list(r.state, "state oids for purge", [&](std::string_view oid) -> Result<void> {
+      if (auto parsed = parse_state_oid(oid)) {
+        if (auto it = due.find(parsed->bucket); it != due.end()) {
+          it->second.state.emplace_back(oid);
+        }
+      }
+      return {};
+    });
+    if (!states) {
+      return states;
+    }
+    auto schedules =
+        list(r.schedule, "schedule oids for purge", [&](std::string_view oid) -> Result<void> {
+          if (auto parsed = parse_schedule_oid(oid)) {
+            if (auto it = due.find(parsed->bucket); it != due.end()) {
+              it->second.schedule.emplace_back(oid);
+            }
+          }
+          return {};
+        });
+    if (!schedules) {
+      return schedules;
+    }
+    for (const auto& [id, bucket] : due) {
+      if (stop.stop_requested()) {
+        return cancelled();
+      }
+      if (auto result = purge_bucket(id, bucket); !result) {
+        return result;
+      }
+    }
+    return {};
+  }
+
   Result<void> execute() {
     if (auto result = discover(); !result) {
       return result;
@@ -305,13 +442,40 @@ struct Scan {
         ++summary.errors;
       }
     }
+    if (!due.empty()) {
+      if (auto result = purge(); !result) {
+        return result;
+      }
+    }
     if (stop.stop_requested()) {
       return cancelled();
+    }
+    if (auto line = summary.line()) {
+      output << *line;
     }
     return {};
   }
 };
 }  // namespace
+
+Result<std::string> ReconcileSummary::line() const {
+  auto line = go_json_dump(GoJson::object({{"event", "reconcile_summary"},
+                                           {"controls", controls},
+                                           {"counter_oids", counter_oids},
+                                           {"keys", keys},
+                                           {"hints", hints},
+                                           {"errors", errors},
+                                           {"deleted_buckets", deleted_buckets},
+                                           {"purge_due_buckets", purge_due_buckets},
+                                           {"purged_buckets", purged_buckets},
+                                           {"removed_oids", removed_oids},
+                                           {"counter_pages", counter_pages},
+                                           {"state_pages", state_pages}}));
+  if (line) {
+    line->push_back('\n');
+  }
+  return line;
+}
 
 std::expected<ReconcileSummary, ReconcileFailure> Reconciler::run(bool dry_run,
                                                                   std::ostream& output,

@@ -27,6 +27,7 @@ tiering_test(agent_test SOURCES tests/assembly_test.cc tests/config_test.cc
              tests/schedule_oid_test.cc tests/scheduler_scale_test.cc tests/scheduler_test.cc
              tests/object_oid_test.cc
              tests/reconcile_test.cc
+             tests/reconcile_purge_test.cc
              LIBS tiering_agent tiering_fakes)
 target_compile_definitions(agent_test PRIVATE
                            AGENT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
