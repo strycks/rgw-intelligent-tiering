@@ -47,6 +47,8 @@ struct ThetaGridConfig {
   double rel_step = 0.0;
   std::int64_t max_points = 0;
   std::vector<double> extra;
+  // The sweep artifact distinguishes an explicit [] from an omitted field.
+  bool explicit_empty_extra = false;
 
   bool operator==(const ThetaGridConfig&) const = default;
 };

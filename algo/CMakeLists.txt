@@ -18,7 +18,7 @@ add_custom_target(
 add_library(tiering_algo STATIC src/aggregate.cc src/artifact_io.cc src/artifact_schema.cc
                               src/artifact_validate.cc src/config.cc src/cost.cc src/dist.cc
                               src/fast.cc src/fast_descent.cc src/fast_exact.cc
-                              src/fast_grid.cc src/fast_tables.cc
+                              src/fast_grid.cc src/fast_sweep.cc src/fast_tables.cc
                               src/fullsim.cc src/fullsim_job.cc
                               src/gen.cc src/go_rand.cc src/object_prices.cc src/recency.cc
                               src/report_manifest.cc src/report_markdown.cc src/report_small.cc
@@ -34,6 +34,7 @@ tiering_test(algo_test
              SOURCES tests/aggregate_test.cc tests/artifact_results_test.cc tests/artifact_test.cc
                      tests/fast_descent_test.cc tests/fast_grid_test.cc tests/fast_test.cc
                      tests/fast_golden_test.cc tests/fast_tables_test.cc
+                     tests/fast_examples_test.cc tests/fast_sweep_test.cc
                      tests/fullsim_golden_test.cc tests/fullsim_input_test.cc
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
                      tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
@@ -47,3 +48,10 @@ target_compile_definitions(algo_test PRIVATE
                            TIERING_ALGO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                            TIERING_ALGO_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
                            TIERING_SIM_BIN="$<TARGET_FILE:rgw-tiering-sim>")
+
+option(TIERING_SWEEP_GOLDENS "Run all example sweeps against Go (use the release preset)" OFF)
+if(TIERING_SWEEP_GOLDENS)
+  add_test(NAME SweepGoldens COMMAND algo_test --gtest_also_run_disabled_tests
+                                               --gtest_filter=SweepExamples.*)
+  set_tests_properties(SweepGoldens PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE)
+endif()

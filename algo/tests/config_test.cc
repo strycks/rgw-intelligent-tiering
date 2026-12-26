@@ -77,6 +77,18 @@ void expect_parse_error_contains(std::string_view json_text, std::string_view su
       << "error \"" << res.error().message << "\" does not contain \"" << substr << "\"";
 }
 
+TEST(Config, DistinguishesMissingAndEmptyGridExtras) {
+  auto doc = nlohmann::json::parse(kValidExperimentJson);
+  doc["theta_grid"].erase("extra");
+  auto missing = parse_experiment(doc.dump(), "experiment.json");
+  ASSERT_TRUE(missing);
+  EXPECT_FALSE(missing->theta_grid.explicit_empty_extra);
+  doc["theta_grid"]["extra"] = nlohmann::json::array();
+  auto empty = parse_experiment(doc.dump(), "experiment.json");
+  ASSERT_TRUE(empty);
+  EXPECT_TRUE(empty->theta_grid.explicit_empty_extra);
+}
+
 TEST(Config, RejectsMissingRequiredFieldsAndNullsAndUnknownKeys) {
   const std::string root_required[] = {
       "schema",      "cost",

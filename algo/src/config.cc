@@ -112,6 +112,7 @@ Result<ThetaGridConfig> parse_theta_grid(const nlohmann::json& obj) {
       .required("rel_step", out.rel_step)
       .required("max_points", out.max_points)
       .optional("extra", out.extra);
+  out.explicit_empty_extra = obj.contains("extra") && out.extra.empty();
   if (auto ok = fields.finish(); !ok) {
     return std::unexpected(ok.error());
   }

@@ -119,4 +119,9 @@ struct DescentResult {
 Result<DescentResult> coordinate_descent(const AlphaTables& tables, CDConfig config,
                                          std::span<const std::size_t> base,
                                          const ResolvedObjective& objective);
+
+// Returns the category-independent v2 result. The command adds the v3 category before writing.
+Result<SweepData> sweep(const Dataset& data, const CostModel& model, const Policy& policy,
+                        std::size_t initial, Windows windows, std::span<const double> grid,
+                        const Experiment& exp, const OPTData* opt = nullptr);
 }  // namespace tiering::algo::fast
