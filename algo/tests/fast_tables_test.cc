@@ -66,6 +66,41 @@ TEST(Fast, CountsLongLifetimesWithoutWrapping) {
             "max_records exceeded (alpha=0.3): count 18446744073709551612 > limit 5");
 }
 
+TEST(Fast, EmptyDatasetHasZeroCostsAndFractionsInBothWindows) {
+  const std::vector<std::string> tiers{"HOT", "COLD"};
+  const std::array grid{1.};
+  const Windows windows{0, 1, 3, 5};
+  auto exact = evaluate({}, {}, tiers, 1, .5, grid, 0, windows);
+  auto tables = build_alpha_tables({}, {}, tiers, 1, .5, grid, 0, windows, 0);
+  ASSERT_TRUE(exact);
+  ASSERT_TRUE(tables);
+  WindowMetrics expected;
+  expected.cold_access_ratio.resize(1);
+  expected.tier_fraction = std::vector<double>{0, 0};
+  const std::array<std::size_t, 1> indices{0};
+  EXPECT_EQ(tables->train.evaluate_window(indices), expected);
+  EXPECT_EQ(tables->test.evaluate_window(indices), expected);
+  expected.transitions.emplace();
+  EXPECT_EQ(exact->train, expected);
+  EXPECT_EQ(exact->test, expected);
+}
+
+TEST(Fast, TableRetainsTwoOneByteChargesAfterLargeObject) {
+  auto model = load_cost_model(TIERING_ALGO_FIXTURE_DIR "/cost.note-example.json");
+  ASSERT_TRUE(model);
+  const std::vector<std::string> tiers{"HOT", "COLD"};
+  // Cold storage costs one unit per GiB. At 2^53 bytes each extra byte
+  // contributes half an ulp, so rounding each addition loses both charges.
+  const std::int64_t large = std::int64_t{1} << 53;
+  Dataset data;
+  data.objects = {
+      {"large", 0, "", 0, 2, large, {}}, {"a", 1, "", 0, 2, 1, {}}, {"b", 2, "", 0, 2, 1, {}}};
+  auto tables = build_alpha_tables(data, *model, tiers, 1, .5, std::array{1.}, 0, {0, 1, 2, 3}, 0);
+  ASSERT_TRUE(tables);
+  auto metrics = tables->train.evaluate_window(std::array<std::size_t, 1>{0});
+  EXPECT_EQ(metrics.storage, static_cast<double>(large + 2) / kGiBBytes);
+}
+
 TEST(Fast, SmallObjectsPayOnlyInitialTierCosts) {
   auto model = load_cost_model(TIERING_ALGO_EXAMPLE_DIR "/cost.aws-us-east-1.json");
   ASSERT_TRUE(model);

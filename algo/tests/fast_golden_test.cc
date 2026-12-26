@@ -87,14 +87,10 @@ void compare_window(std::istream& input, const AlphaWindowTable& table,
   EXPECT_EQ(metrics.tier_fraction, exact.tier_fraction);
 }
 
-// Go PCG(1234,5678). Each block has ten sparse objects and three overlapping
-// runs of descending thresholds. The first object reaches alpha on its first day.
-TEST(Fast, MatchesGoWindowMetrics) {
+void check_datasets(std::istream& exact, std::istream& table, int datasets, bool explicit_end) {
   auto model = load_cost_model(TIERING_ALGO_FIXTURE_DIR "/fast_cost.json");
   ASSERT_TRUE(model);
-  std::ifstream exact(TIERING_ALGO_FIXTURE_DIR "/fast_exact.txt");
-  std::ifstream table(TIERING_ALGO_FIXTURE_DIR "/fast_table.txt");
-  for (int i = 0; i < 210; ++i) {
+  for (int i = 0; i < datasets; ++i) {
     SCOPED_TRACE(i);
     std::size_t n = 0, initial = 0;
     ASSERT_TRUE(exact >> n >> initial);
@@ -109,6 +105,9 @@ TEST(Fast, MatchesGoWindowMetrics) {
     for (auto& obj : data.objects) {
       ASSERT_TRUE(exact >> obj.size >> obj.create_day);
       obj.end_day = windows.end;
+      if (explicit_end) {
+        ASSERT_TRUE(exact >> obj.end_day);
+      }
       for (auto day = obj.create_day; day < obj.end_day; ++day) {
         std::uint32_t count = 0;
         ASSERT_TRUE(exact >> count);
@@ -155,8 +154,24 @@ TEST(Fast, MatchesGoWindowMetrics) {
       compare_window(table, tables->test, indices, *test);
     }
   }
+}
+
+// Go PCG(1234,5678). Each block has ten sparse objects and three overlapping
+// runs of descending thresholds. The first object reaches alpha on its first day.
+TEST(Fast, MatchesGoWindowMetrics) {
+  std::ifstream exact(TIERING_ALGO_FIXTURE_DIR "/fast_exact.txt");
+  std::ifstream table(TIERING_ALGO_FIXTURE_DIR "/fast_table.txt");
+  check_datasets(exact, table, 210, false);
   EXPECT_TRUE((table >> std::ws).eof());
   EXPECT_TRUE((exact >> std::ws).eof());
+}
+
+// Go PCG(156,903). Each object includes its exclusive end day. Exact and table
+// metrics alternate in the same file, with pair counts before the first candidate.
+TEST(Fast, MatchesGoAcrossObjectLifetimesAndSilentWindows) {
+  std::ifstream edges(TIERING_ALGO_FIXTURE_DIR "/fast_edges.txt");
+  check_datasets(edges, edges, 60, true);
+  EXPECT_TRUE((edges >> std::ws).eof());
 }
 
 TEST(Fast, ChargesInitialTierUntilFirstDecision) {
