@@ -11,11 +11,11 @@ target_include_directories(tiering_core PUBLIC include)
 target_link_libraries(tiering_core PUBLIC tiering_options Threads::Threads
                                           nlohmann_json::nlohmann_json)
 
-tiering_test(core_test SOURCES tests/access_event_test.cc tests/bucket_control_test.cc
-             tests/clock_test.cc tests/error_test.cc tests/ewma_test.cc tests/go_json_test.cc
-             tests/go_math_test.cc
-             tests/policy_test.cc tests/rados_names_test.cc tests/storage_key_test.cc
-             tests/strict_json_test.cc tests/tiering_state_test.cc
+tiering_test(core_test SOURCES tests/access_event_test.cc tests/bounded_queue_test.cc
+             tests/bucket_control_test.cc tests/clock_test.cc tests/error_test.cc tests/ewma_test.cc
+             tests/go_json_test.cc tests/go_math_test.cc tests/policy_test.cc
+             tests/rados_names_test.cc tests/storage_key_test.cc tests/strict_json_test.cc
+             tests/tiering_state_test.cc
              tests/transition_protocol_test.cc
              LIBS tiering_core)
 target_compile_definitions(core_test PRIVATE
