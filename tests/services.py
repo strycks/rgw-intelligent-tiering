@@ -1,19 +1,18 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Process handles, configuration and RGW setup shared by cluster tests."""
 
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import re
 import signal
 import subprocess
 import time
 import uuid
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
-
 from binaries import binary
 from daemon import DaemonHandle, wait_until
 from pools import BOOTSTRAP_NUM_SHARDS, RadosPools, djb32
@@ -156,17 +155,17 @@ def agent_bin():
 
 
 def base_config():
-    return dict(
-        ceph_conf="/dev/null",
-        keyring_path="/dev/null",
-        ceph_identity="client.test",
-        state_pool="state",
-        schedule_pool="schedule",
-        counter_pool="counter",
-        control_pool="control",
-        ingress_ids_file="/dev/null",
-        transition_socket="/socket",
-        policy={
+    return {
+        "ceph_conf": "/dev/null",
+        "keyring_path": "/dev/null",
+        "ceph_identity": "client.test",
+        "state_pool": "state",
+        "schedule_pool": "schedule",
+        "counter_pool": "counter",
+        "control_pool": "control",
+        "ingress_ids_file": "/dev/null",
+        "transition_socket": "/socket",
+        "policy": {
             "ewma_alpha": 0.5,
             "defer_days": 1,
             "max_eval_horizon_days": 30,
@@ -175,7 +174,7 @@ def base_config():
                 {"storage_class": "COLD", "min_score": 0},
             ],
         },
-    )
+    }
 
 
 @pytest.fixture
@@ -206,7 +205,11 @@ def agent_config(cluster, ingress_pools, tmp_path):
 def invoke(binary, path, *args, compare=False):
     def run(program):
         result = subprocess.run(
-            [program, *args, "--config", path], capture_output=True, text=True, timeout=30
+            [program, *args, "--config", path],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         return result.stdout
@@ -217,7 +220,9 @@ def invoke(binary, path, *args, compare=False):
         if args[0] == "reconcile":
             # Only the wall clock differs between consecutive hint logs.
             stamp = r'^\{"ts":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z",'
-            assert re.sub(stamp, "{", out, flags=re.M) == re.sub(stamp, "{", expected, flags=re.M)
+            assert re.sub(stamp, "{", out, flags=re.MULTILINE) == re.sub(
+                stamp, "{", expected, flags=re.MULTILINE
+            )
         else:
             assert out == expected
     return [json.loads(line) for line in out.splitlines()]
@@ -280,7 +285,11 @@ class Chain:
         return None if raw is None else int(raw)
 
     def drain_ingress(self):
-        """Fence earlier sends on the receiver, then flush both workers before reading totals."""
+        """Flush and stop ingress after sequential requests on chain.s3 only.
+
+        The sentinel orders sends from one request at a time on that client.
+        For parallel requests, wait for exact counts with wait_count() instead.
+        """
         name = "sentinel-" + uuid.uuid4().hex
         response = self.s3.put_object(Bucket=self.bucket, Key=name, Body=b"sentinel")
         key = name.encode()

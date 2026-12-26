@@ -2,7 +2,6 @@
 """Day boundaries, schedule repair and storage class changes through the live chain."""
 
 import pytest
-
 from daemon import wait_until
 
 
@@ -31,7 +30,7 @@ def assert_transition(chain, obj, job, target):
 @pytest.mark.slow
 @pytest.mark.parametrize("change", ["read", "overwrite"])
 def test_cooling_and_reactivation(chain, change):
-    obj = dict(Bucket=chain.bucket, Key="data")
+    obj = {"Bucket": chain.bucket, "Key": "data"}
     day = chain.fresh_day()
     chain.s3.put_object(**obj, Body=b"original")
     for _ in range(3):
@@ -81,7 +80,7 @@ def test_cooling_and_reactivation(chain, change):
 
 
 def test_reconcile_restores_lost_hint_without_changing_counter(chain):
-    obj = dict(Bucket=chain.bucket, Key="lost")
+    obj = {"Bucket": chain.bucket, "Key": "lost"}
     day = chain.fresh_day()
     chain.s3.put_object(**obj, Body=b"data")
     assert chain.s3.get_object(**obj)["Body"].read() == b"data"
@@ -114,8 +113,10 @@ def test_mode_switch_keeps_previous_namespace_unchanged(chain):
     old = pools.namespace
     seconds = pools.day_seconds
     names = (pools.state_pool, pools.schedule_pool, pools.counter_pool, pools.control_pool)
-    assert chain.agent("mode", "get") == [dict(event="mode", day_seconds=seconds, namespace=old)]
-    obj = dict(Bucket=chain.bucket, Key="data")
+    assert chain.agent("mode", "get") == [
+        {"event": "mode", "day_seconds": seconds, "namespace": old}
+    ]
+    obj = {"Bucket": chain.bucket, "Key": "data"}
     chain.s3.put_object(**obj, Body=b"data")
     chain.wait_count(b"data", 1)
 
@@ -147,7 +148,7 @@ def test_mode_switch_keeps_previous_namespace_unchanged(chain):
 
 @pytest.mark.slow
 def test_recreated_object_uses_only_accesses_after_tombstone(chain):
-    obj = dict(Bucket=chain.bucket, Key="recreated")
+    obj = {"Bucket": chain.bucket, "Key": "recreated"}
     key = b"recreated"
     chain.s3.put_object(**obj, Body=b"original")
     chain.wait_count(key, 1)
@@ -162,7 +163,7 @@ def test_recreated_object_uses_only_accesses_after_tombstone(chain):
     assert tomb["state"]["last_cnt"] == tomb["tot"] == 1
 
     chain.ingress.start()
-    day = chain.today
+    day = chain.fresh_day()
     chain.s3.put_object(**obj, Body=b"replacement")
     assert chain.s3.get_object(**obj)["Body"].read() == b"replacement"
     chain.wait_count(key, 3)

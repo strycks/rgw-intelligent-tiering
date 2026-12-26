@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Dedicated RADOS pools and byte-preserving OMAP reads for cluster tests."""
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
@@ -179,20 +179,20 @@ def ingress_pools(request) -> RadosPools:
         pools.ceph("osd", "pool", "application", "enable", pool, "rados")
 
     def delete(pool):
-        try:
-            pools.ceph("osd", "pool", "delete", pool, pool, "--yes-i-really-really-mean-it")
-        except Exception as error:
-            error.add_note(f"deleting pool {pool}: {getattr(error, 'stderr', '')}")
-            return error
-        return None
+        pools.ceph("osd", "pool", "delete", pool, pool, "--yes-i-really-really-mean-it")
 
     names = (pools.state_pool, pools.control_pool, pools.counter_pool, pools.schedule_pool)
 
     def cleanup():
+        errors = []
         with ThreadPoolExecutor(max_workers=len(names)) as executor:
-            errors = [error for error in executor.map(delete, created) if error]
+            pending = {pool: executor.submit(delete, pool) for pool in created}
+            for pool, future in pending.items():
+                if error := future.exception():
+                    error.add_note(f"deleting pool {pool}: {getattr(error, 'stderr', '')}")
+                    errors.append(error)
         if errors:
-            raise ExceptionGroup("pool cleanup", errors)
+            raise BaseExceptionGroup("pool cleanup", errors)
 
     # A finalizer runs even after partial setup. Pytest reports its failures
     # separately from the original setup or test failure.

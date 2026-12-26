@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Tracked buckets, sender installation and postrequest completion receipts."""
 
-from contextlib import contextmanager
 import json
-from pathlib import Path
 import socket
 import struct
 import time
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from binaries import ROOT, binary
 from cluster import delete_bucket_completely
@@ -134,8 +134,8 @@ def installed(env, directory, tenant="", *, receipt_client=None):
 
 
 @contextmanager
-def bucket(env, client, tenant="", tracked=True):
-    name = "events-" + uuid.uuid4().hex[:12]
+def bucket(env, client, tenant="", tracked=True, *, name=None):
+    name = name or "events-" + uuid.uuid4().hex[:12]
     config = {}
     if tracked:
         region = env.admin_json("zonegroup", "get")["api_name"]
@@ -152,7 +152,11 @@ def bucket(env, client, tenant="", tracked=True):
 
 @contextmanager
 def receipts(client, path):
-    """Match each S3 response to the end of its own Lua sender call."""
+    """Match Lua completion to one request at a time on this client only.
+
+    A receipt confirms the sender returned, not that ingress accepted the event.
+    Parallel requests must use exact counts via wait_count() instead of receipts.
+    """
     address = path.with_name(path.name + ".ack")
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
         sock.bind(str(address))

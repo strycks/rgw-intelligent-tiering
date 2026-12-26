@@ -3,17 +3,19 @@
 
 import os
 import subprocess
+from dataclasses import replace
 
 import pytest
-
+from binaries import binary
 from cluster import assert_s3_absent
 from pools import BOOTSTRAP_NUM_SHARDS, djb32
+from sender_support import bucket
 
 pytestmark = pytest.mark.slow
 
 
 def put_and_read(chain, name, versioned=False):
-    obj = dict(Bucket=chain.bucket, Key=name)
+    obj = {"Bucket": chain.bucket, "Key": name}
     put = chain.s3.put_object(**obj, Body=b"content")
     key = name.encode()
     if versioned:
@@ -80,7 +82,7 @@ def drain(chain, key, due):
 
 
 def crash_after_counters(chain, key, state):
-    binary = os.getenv("AGENT_TESTHOOKS_BIN", chain.agent_bin)
+    program = binary("AGENT_TESTHOOKS_BIN", "agent", "rgw-tiering-agent")
     env = dict(
         os.environ,
         RGW_TIERING_AGENT_TEST_HOOK="gc_after_counters:exit",
@@ -88,8 +90,17 @@ def crash_after_counters(chain, key, state):
     )
     before = state_bytes(chain, key)
     proc = subprocess.run(
-        [binary, "once", "--config", chain.config], env=env, capture_output=True, timeout=20
+        [program, "once", "--config", chain.config],
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=20,
     )
+    if proc.returncode == 0:
+        pytest.fail(
+            f"{program} completed GC without triggering the fault hook. "
+            "Build rgw-tiering-agent with -DTIERING_FAULT_HOOKS=ON and set AGENT_TESTHOOKS_BIN."
+        )
     assert proc.returncode == 86, (proc.stdout, proc.stderr)
     assert chain.counter(key) is None
     assert state_bytes(chain, key) == before
@@ -128,6 +139,8 @@ def test_collects_only_once_across_closed_days(chain, scenario):
         assert view["state"]["generation"] == 1 and not view["state"]["deleted"]
 
 
+# Leave room for the sentinel flush, restart and replacement in the tombstone day.
+@pytest.mark.parametrize("chain", [18], indirect=True)
 def test_new_access_revives_before_collection(chain):
     key, state = tombstone(chain)
     put_and_read(chain, "item")
@@ -146,7 +159,22 @@ def test_new_access_revives_before_collection(chain):
     assert chain.counter(key) == 4
 
 
-def test_bucket_purge_waits_for_next_day_and_retains_control(chain):
+@pytest.fixture
+def neighbor(cluster, chain):
+    with bucket(cluster, chain.s3) as (name, instance):
+        yield replace(chain, bucket=name, instance=instance)
+
+
+def seed_live_object(chain, name):
+    _, key = put_and_read(chain, name)
+    chain.wait_count(key, 2)
+    chain.agent("eval", *chain.key_args(key))
+    state = chain.inspect(key)["state"]
+    assert not state["deleted"] and state["last_cnt"] == 2
+    return state
+
+
+def test_bucket_purge_waits_for_next_day_and_retains_control(chain, cluster, neighbor):
     pools = chain.pools
     oid = "." + chain.instance
     data = (pools.state_pool, pools.counter_pool, pools.schedule_pool)
@@ -155,13 +183,10 @@ def test_bucket_purge_waits_for_next_day_and_retains_control(chain):
         return [e for e in chain.agent("reconcile") if e["event"] == "reconcile_purge"]
 
     chain.fresh_day()
-    for name in ("first", "second"):
-        _, key = put_and_read(chain, name)
-        chain.wait_count(key, 2)
-        chain.agent("eval", *chain.key_args(key))
-    live = chain.inspect(b"first")["state"]
-    assert not live["deleted"]
-    chain.wait_closed(live["last_eval_day"])
+    seed_live_object(neighbor, "first")
+    first = seed_live_object(chain, "first")
+    second = seed_live_object(chain, "second")
+    chain.wait_closed(max(first["last_eval_day"], second["last_eval_day"]))
     for name in ("first", "second"):
         chain.s3.delete_object(Bucket=chain.bucket, Key=name)
     chain.s3.delete_bucket(Bucket=chain.bucket)
@@ -173,19 +198,51 @@ def test_bucket_purge_waits_for_next_day_and_retains_control(chain):
     day = int(control["deleted_day"])
     assert start <= day <= chain.today
     assert not purges()
-    assert pools.list_objects(pools.control_pool) == [oid]
-    counts = [len(pools.list_objects(pool)) for pool in data]
-    assert all(counts)
 
-    chain.wait_closed(day)
-    (purge,) = purges()
-    assert purge["bucket_instance"] == chain.instance
-    assert purge["purged"] and purge["errors"] == 0
-    assert [purge["state_oids"], purge["counter_oids"], purge["schedule_oids"]] == counts
-    assert purge["removed"] == sum(counts)
-    for pool in data:
-        assert pools.list_objects(pool) == []
-    assert pools.list_objects(pools.control_pool) == [oid]
-    final = pools.get_omap(pools.control_pool, oid)
-    assert final["reshard_status"] == "PURGED" and int(final["deleted_day"]) == day
-    assert not purges()
+    def snapshot():
+        return {
+            (pool, obj): pools.get_omap_bytes(pool, obj)
+            for pool in (*data, pools.control_pool)
+            for obj in pools.list_objects(pool)
+        }
+
+    with bucket(cluster, chain.s3, name=chain.bucket) as (name, instance):
+        assert instance != chain.instance
+        replacement = replace(chain, bucket=name, instance=instance)
+        seed_live_object(replacement, "first")
+        chain.wait_closed(day)
+        before = snapshot()
+
+        # Only the schedule has a day prefix. All buckets use the empty tenant.
+        def belongs_to(pool, obj, bucket_id):
+            suffix = obj.partition(".")[2] if pool == pools.schedule_pool else obj
+            return suffix == "." + bucket_id or suffix.startswith(f".{bucket_id}.")
+
+        expected = {}
+        for live in (neighbor, replacement):
+            for pool in (*data, pools.control_pool):
+                entries = {
+                    (p, obj): values
+                    for (p, obj), values in before.items()
+                    if p == pool and belongs_to(p, obj, live.instance)
+                }
+                assert entries and all(entries.values())
+                expected.update(entries)
+
+        counts = [
+            sum(p == pool and belongs_to(p, obj, chain.instance) for p, obj in before)
+            for pool in data
+        ]
+        assert all(counts)
+        assert len(before) == len(expected) + sum(counts) + 1
+        assert before[pools.control_pool, oid][b"reshard_status"] == b"DELETED"
+        (purge,) = purges()
+        assert purge["bucket_instance"] == chain.instance
+        assert purge["purged"] and purge["errors"] == 0
+        after = snapshot()
+        final = after.pop((pools.control_pool, oid))
+        assert after == expected
+        assert final[b"reshard_status"] == b"PURGED" and int(final[b"deleted_day"]) == day
+        assert [purge["state_oids"], purge["counter_oids"], purge["schedule_oids"]] == counts
+        assert purge["removed"] == sum(counts)
+        assert not purges()
