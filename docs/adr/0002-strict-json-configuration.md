@@ -16,6 +16,7 @@ errors everywhere: a field name in the wrong case, a duplicate key, `null`, and 
 The `rgw-tier-transition-ramp` JSON Lines input likewise requires the exact field names
 `bucket`, `bucket_id`, `tenant`, `object`, `version_id`, and `target`, and rejects non-object
 lines (such as `null`) and invalid UTF-8; numbers on the command line have no digit separators.
+In the cost model, duplicate transition detection keys on `(from, to)` pairs instead of `from + "->" + to` strings, so tier names containing `"->"` are not conflated.
 
 **Reason:** Each of these is a mistake in the file, and Go hides it. One reader for all components
 also means one set of rules. A file that follows the documented format works with both versions.
