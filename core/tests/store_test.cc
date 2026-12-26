@@ -363,6 +363,50 @@ TEST_P(Stores, VersionProtectsConcurrentInsertAndRecreation) {
   EXPECT_EQ(schedule->has_key("o", "b"), false);
 }
 
+TEST_P(Stores, EmptyObjectVersionGuardsConcurrentInsertAndRemoval) {
+  const std::string oid = "empty-guard";
+  const std::array<std::string, 1> first_key{"k1"};
+  const std::array<std::string, 1> racing_key{"k2"};
+
+  ASSERT_TRUE(schedule->insert(oid, first_key));
+  auto populated = schedule->read_page(oid, "", 10);
+  ASSERT_TRUE(populated);
+  EXPECT_GT(populated->version, 0U);
+  EXPECT_EQ(populated->keys, (std::vector<std::string>{"k1"}));
+
+  ASSERT_TRUE(schedule->remove_key(oid, "k1"));
+  auto emptied = schedule->read_page(oid, "", 10);
+  ASSERT_TRUE(emptied);
+  EXPECT_TRUE(emptied->keys.empty());
+  EXPECT_FALSE(emptied->more);
+  EXPECT_GT(emptied->version, populated->version);
+
+  // An insert between reading the empty version and conditional removal must survive.
+  ASSERT_TRUE(schedule->insert(oid, racing_key));
+  expect_error(schedule->remove_object_if_version(oid, emptied->version), ErrorKind::kConflict);
+  auto after_race = schedule->read_page(oid, "", 10);
+  ASSERT_TRUE(after_race);
+  EXPECT_EQ(after_race->keys, (std::vector<std::string>{"k2"}));
+  EXPECT_GT(after_race->version, emptied->version);
+
+  // Removing the last key again advances the empty version; unchanged removal leaves version 0.
+  ASSERT_TRUE(schedule->remove_key(oid, "k2"));
+  auto emptied_again = schedule->read_page(oid, "", 10);
+  ASSERT_TRUE(emptied_again);
+  EXPECT_TRUE(emptied_again->keys.empty());
+  EXPECT_GT(emptied_again->version, after_race->version);
+  ASSERT_TRUE(schedule->remove_object_if_version(oid, emptied_again->version));
+
+  auto gone = schedule->read_page(oid, "", 10);
+  ASSERT_TRUE(gone);
+  EXPECT_TRUE(gone->keys.empty());
+  EXPECT_EQ(gone->version, 0U);
+  EXPECT_FALSE(gone->more);
+
+  // Removing an already-absent object stays a no-op.
+  EXPECT_TRUE(schedule->remove_object_if_version(oid, emptied_again->version));
+}
+
 TEST_P(Stores, ControlChangesOnlyAllowedFieldsAndStatuses) {
   expect_error(control->rename({"", "missing"}, "name"), ErrorKind::kNotFound);
   expect_error(control->read({"", "missing"}), ErrorKind::kNotFound);
