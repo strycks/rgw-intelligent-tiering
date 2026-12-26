@@ -352,10 +352,12 @@ void Manager::shut_down() noexcept {
     wake_fd_.close();
   }
 
+  // Stop before closing the queues. Otherwise a worker that sees its queue closed first still
+  // flushes, and whether pending events count as flushed or as dropped depends on timing.
+  workers_stop_.request_stop();
   for (auto& worker : workers_) {
     worker->events.close();
   }
-  workers_stop_.request_stop();
 
   for (auto& thread : worker_threads_) {
     if (thread.joinable()) {
