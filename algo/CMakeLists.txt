@@ -2,10 +2,18 @@
 find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
 
-add_library(tiering_algo STATIC src/go_rand.cc src/trace.cc)
+add_library(tiering_algo STATIC src/dist.cc src/gen.cc src/go_rand.cc src/trace.cc)
 target_include_directories(tiering_algo PUBLIC include)
 target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLIB OpenSSL::Crypto)
 
-tiering_test(algo_test SOURCES tests/go_rand_test.cc tests/trace_test.cc LIBS tiering_algo)
+add_executable(rgw-tiering-sim cmd/rgw-tiering-sim/main.cc)
+target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_options)
+
+tiering_test(algo_test
+             SOURCES tests/cli_test.cc tests/gen_test.cc tests/go_rand_test.cc tests/trace_test.cc
+             LIBS tiering_algo)
+add_dependencies(algo_test rgw-tiering-sim)
 target_compile_definitions(algo_test PRIVATE
-                           TIERING_ALGO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+                           TIERING_ALGO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+                           TIERING_ALGO_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
+                           TIERING_SIM_BIN="$<TARGET_FILE:rgw-tiering-sim>")

@@ -1,0 +1,41 @@
+{
+  "schema": "rgw-tiering-algo/synthetic/v3",
+  "note": "example values",
+  "seed": 42,
+  "n_objects": 2000,
+  "n_days": 180,
+  "zipf_s": 1,
+  "total_reads_per_day": 5000,
+  "class_weights": {
+    "decay": 0.6,
+    "periodic": 0.15,
+    "steady": 0.1,
+    "write_once": 0.15
+  },
+  "decay": {
+    "tau_days": {
+      "lognormal": {
+        "mu": 2.5,
+        "sigma": 0.8
+      }
+    }
+  },
+  "periodic": {
+    "periods": [7, 30],
+    "peak_mult": 5,
+    "off_mult": 0
+  },
+  "write_once": {
+    "tau_days": {
+      "lognormal": {
+        "mu": 0.3,
+        "sigma": 0.3
+      }
+    }
+  },
+  "burst": {
+    "p_burst": 0.002,
+    "burst_len_mean": 3,
+    "burst_mult": 20
+  }
+}
