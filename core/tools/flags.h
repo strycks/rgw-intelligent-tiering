@@ -14,6 +14,7 @@ struct Flag {
 };
 using Flags = std::map<std::string, Flag>;
 // Returns an exit code for help and usage errors.
+std::optional<int> parse_flags(int argc, char** argv, Flags& flags);
 std::optional<int> parse_flags(int argc, char** argv, Flags& flags,
                                std::chrono::nanoseconds& timeout);
 std::optional<std::chrono::nanoseconds> parse_duration(std::string_view value);

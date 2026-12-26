@@ -15,3 +15,10 @@ tiering_test(ingress_socket_test SOURCES tests/socket_test.cc LIBS tiering_ingre
 tiering_test(ingress_pipeline_test
              SOURCES tests/manager_test.cc tests/receiver_test.cc tests/worker_test.cc
              LIBS tiering_ingress)
+
+if(TARGET tiering_rados)
+  add_executable(rgw-tiering-ingress cmd/rgw-tiering-ingress/main.cc)
+  target_link_libraries(rgw-tiering-ingress PRIVATE tiering_ingress tiering_rados tiering_flags)
+else()
+  message(STATUS "librados C++ development files unavailable, skipping rgw-tiering-ingress")
+endif()

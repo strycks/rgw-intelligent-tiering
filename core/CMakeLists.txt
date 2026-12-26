@@ -32,16 +32,17 @@ target_link_options(socket_client_test PRIVATE -Wl,--wrap=send -Wl,--wrap=recv -
                     -Wl,--wrap=poll -Wl,--wrap=__poll_chk -Wl,--wrap=getsockopt)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_library(transition_flags STATIC tools/flags.cc)
-target_link_libraries(transition_flags PUBLIC tiering_core)
+add_library(tiering_flags STATIC tools/flags.cc)
+target_link_libraries(tiering_flags PUBLIC tiering_core)
+target_include_directories(tiering_flags PUBLIC tools)
 add_executable(rgw-tier-transition-cli tools/cli.cc)
-target_link_libraries(rgw-tier-transition-cli PRIVATE transition_flags)
+target_link_libraries(rgw-tier-transition-cli PRIVATE tiering_flags)
 add_test(NAME TransitionCli.OutputAndExitCodes
          COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/transition_cli_test.py
                  $<TARGET_FILE:rgw-tier-transition-cli>)
 
 add_library(transition_ramp STATIC tools/ramp_input.cc tools/ramp_runner.cc tools/ramp_summary.cc)
-target_link_libraries(transition_ramp PUBLIC transition_flags)
+target_link_libraries(transition_ramp PUBLIC tiering_flags)
 add_executable(rgw-tier-transition-ramp tools/ramp.cc)
 target_link_libraries(rgw-tier-transition-ramp PRIVATE transition_ramp)
 tiering_test(ramp_test SOURCES tests/ramp_test.cc LIBS transition_ramp)

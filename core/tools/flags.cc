@@ -198,13 +198,8 @@ std::string duration_text(nanoseconds value) {
   }
   return out + text + "s";
 }
-std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds& timeout) {
-  flags.emplace("socket",
-                Flag{"/run/rgw-tiering/transition.sock", "Path to daemon Unix domain socket"});
-  flags.emplace("timeout", Flag{duration_text(timeout),
-                                flags.contains("input") ? "Timeout per operation attempt"
-                                                        : "Operation timeout",
-                                "duration"});
+namespace {
+std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeout) {
   const auto defaults = flags;
   auto usage = [&](int status) {
     std::cerr << "Usage of " << argv[0] << ":\n";
@@ -252,13 +247,13 @@ std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds&
       std::cerr << "flag needs an argument: -" << name << "\n";
       return usage(2);
     }
-    if (name == "timeout") {
+    if (timeout != nullptr && name == "timeout") {
       auto parsed = parse_duration(f.value);
       if (!parsed) {
         std::cerr << "invalid value \"" << f.value << "\" for flag -timeout: parse error\n";
         return usage(2);
       }
-      timeout = *parsed;
+      *timeout = *parsed;
     }
     if (f.type == "int") {
       char* end = nullptr;
@@ -286,5 +281,20 @@ std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds&
     }
   }
   return {};
+}
+}  // namespace
+
+std::optional<int> parse_flags(int argc, char** argv, Flags& flags) {
+  return parse_args(argc, argv, flags, nullptr);
+}
+
+std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds& timeout) {
+  flags.emplace("socket",
+                Flag{"/run/rgw-tiering/transition.sock", "Path to daemon Unix domain socket"});
+  flags.emplace("timeout", Flag{duration_text(timeout),
+                                flags.contains("input") ? "Timeout per operation attempt"
+                                                        : "Operation timeout",
+                                "duration"});
+  return parse_args(argc, argv, flags, &timeout);
 }
 }  // namespace tiering::tools
