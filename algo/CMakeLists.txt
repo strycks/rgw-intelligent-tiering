@@ -27,7 +27,11 @@ add_dependencies(tiering_algo tiering_algo_build_info)
 target_include_directories(tiering_algo PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLIB OpenSSL::Crypto)
 
-add_executable(rgw-tiering-sim cmd/rgw-tiering-sim/main.cc)
+add_executable(rgw-tiering-sim
+  cmd/rgw-tiering-sim/main.cc cmd/rgw-tiering-sim/cli.cc
+  cmd/rgw-tiering-sim/opt.cc cmd/rgw-tiering-sim/sweep.cc cmd/rgw-tiering-sim/simulate.cc
+  cmd/rgw-tiering-sim/propose.cc cmd/rgw-tiering-sim/recency.cc cmd/rgw-tiering-sim/report.cc)
+target_include_directories(rgw-tiering-sim PRIVATE src)
 target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_flags tiering_options)
 
 tiering_test(algo_test

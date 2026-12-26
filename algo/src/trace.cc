@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "tiering/algo/trace.h"
 
+#include <fcntl.h>
 #include <openssl/evp.h>
 #include <openssl/types.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 #include <zconf.h>
 #include <zlib.h>
 
@@ -14,8 +18,6 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -76,6 +78,69 @@ std::size_t trimmed_crlf_len(std::string_view s) noexcept {
   return end;
 }
 
+class ScopedFd {
+ public:
+  ScopedFd() = default;
+  explicit ScopedFd(int fd) noexcept : fd_(fd) {}
+  ScopedFd(const ScopedFd&) = delete;
+  ScopedFd& operator=(const ScopedFd&) = delete;
+  ScopedFd(ScopedFd&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+  ScopedFd& operator=(ScopedFd&& other) noexcept {
+    if (this != &other) {
+      reset(std::exchange(other.fd_, -1));
+    }
+    return *this;
+  }
+  ~ScopedFd() { reset(-1); }
+
+  int get() const noexcept { return fd_; }
+  void reset(int fd) noexcept {
+    if (fd_ >= 0) {
+      ::close(fd_);
+    }
+    fd_ = fd;
+  }
+
+ private:
+  int fd_ = -1;
+};
+
+// Reject embedded NUL bytes before calling ::open so POSIX never truncates the path.
+Result<ScopedFd> open_readonly(const std::filesystem::path& path, std::string_view label) {
+  if (path.native().find('\0') != std::string::npos) {
+    return fail(ErrorKind::kInvalid, std::string(label) + ": name contains a zero byte", EINVAL);
+  }
+  const int raw_fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (raw_fd < 0) {
+    const int err = errno;
+    const ErrorKind kind =
+        (err == ENOENT || err == ENOTDIR) ? ErrorKind::kNotFound : ErrorKind::kPermanent;
+    return fail(kind, std::string(label) + " " + path.string() + ": failed", err);
+  }
+  ScopedFd fd(raw_fd);
+  struct stat st{};
+  if (::fstat(fd.get(), &st) != 0) {
+    const int err = errno;
+    return fail(ErrorKind::kPermanent, std::string(label) + " " + path.string() + ": stat failed",
+                err);
+  }
+  if (S_ISDIR(st.st_mode)) {
+    return fail(ErrorKind::kPermanent,
+                std::string(label) + " " + path.string() + ": is a directory", EISDIR);
+  }
+  return fd;
+}
+
+ssize_t read_chunk(int fd, std::array<char, kIoChunkBytes>& buf) noexcept {
+  for (;;) {
+    const ssize_t n = ::read(fd, buf.data(), buf.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    return n;
+  }
+}
+
 class LineReader {
  public:
   LineReader() = default;
@@ -92,10 +157,11 @@ class LineReader {
 
   Result<void> open(const std::filesystem::path& path, std::size_t max_line_bytes) {
     max_line_bytes_ = max_line_bytes;
-    file_.open(path, std::ios::binary);
-    if (!file_.is_open()) {
-      return fail(ErrorKind::kNotFound, "open trace " + path.string() + ": failed", errno);
+    auto fd_res = open_readonly(path, "open trace");
+    if (!fd_res) {
+      return std::unexpected(fd_res.error());
     }
+    fd_ = std::move(*fd_res);
     const std::string name = path.string();
     gzip_ = name.size() >= 3 && name.compare(name.size() - 3, 3, ".gz") == 0;
     if (gzip_) {
@@ -178,27 +244,26 @@ class LineReader {
 
   void fill() {
     if (!gzip_) {
-      file_.read(in_buf_.data(), static_cast<std::streamsize>(in_buf_.size()));
-      const auto n = file_.gcount();
+      const ssize_t n = read_chunk(fd_.get(), in_buf_);
       if (n > 0) {
         append_bounded(in_buf_.data(), static_cast<std::size_t>(n));
-      } else if (file_.eof()) {
+      } else if (n == 0) {
         eof_ = true;
       } else {
-        pending_error_ = Error{.kind = ErrorKind::kTransient, .code = EIO, .message = "read error"};
+        pending_error_ =
+            Error{.kind = ErrorKind::kTransient, .code = errno, .message = "read error"};
       }
       return;
     }
 
     if (zs_.avail_in == 0) {
-      file_.read(in_buf_.data(), static_cast<std::streamsize>(in_buf_.size()));
-      const auto n = file_.gcount();
+      const ssize_t n = read_chunk(fd_.get(), in_buf_);
+      if (n < 0) {
+        pending_error_ =
+            Error{.kind = ErrorKind::kTransient, .code = errno, .message = "read error"};
+        return;
+      }
       if (n == 0) {
-        if (!file_.eof()) {
-          pending_error_ =
-              Error{.kind = ErrorKind::kTransient, .code = EIO, .message = "read error"};
-          return;
-        }
         if (stream_ended_) {
           eof_ = true;
           return;
@@ -240,13 +305,25 @@ class LineReader {
     }
     if (rc == Z_STREAM_END) {
       stream_ended_ = true;
-      if (zs_.avail_in == 0 && file_.peek() == std::ifstream::traits_type::eof()) {
-        eof_ = true;
+      if (zs_.avail_in == 0) {
+        const ssize_t next_n = read_chunk(fd_.get(), in_buf_);
+        if (next_n < 0) {
+          pending_error_ =
+              Error{.kind = ErrorKind::kTransient, .code = errno, .message = "read error"};
+          return;
+        }
+        if (next_n == 0) {
+          eof_ = true;
+        } else {
+          saw_input_ = true;
+          zs_.next_in = reinterpret_cast<Bytef*>(in_buf_.data());
+          zs_.avail_in = static_cast<uInt>(next_n);
+        }
       }
     }
   }
 
-  std::ifstream file_;
+  ScopedFd fd_;
   bool gzip_ = false;
   bool inflate_init_ = false;
   bool saw_input_ = false;
@@ -371,10 +448,11 @@ Result<std::string> bytes_sha256(std::string_view data) {
 }
 
 Result<std::string> file_sha256(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in.is_open()) {
-    return fail(ErrorKind::kNotFound, "open " + path.string() + ": failed", errno);
+  auto fd_res = open_readonly(path, "open");
+  if (!fd_res) {
+    return std::unexpected(fd_res.error());
   }
+  const ScopedFd fd = std::move(*fd_res);
   using CtxPtr = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
   CtxPtr ctx(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
   if (!ctx) {
@@ -384,17 +462,18 @@ Result<std::string> file_sha256(const std::filesystem::path& path) {
     return fail(ErrorKind::kPermanent, "EVP_DigestInit_ex failed");
   }
   std::array<char, kIoChunkBytes> buf{};
-  while (in) {
-    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-    const auto n = in.gcount();
+  for (;;) {
+    const ssize_t n = read_chunk(fd.get(), buf);
     if (n > 0) {
       if (EVP_DigestUpdate(ctx.get(), buf.data(), static_cast<std::size_t>(n)) != 1) {
         return fail(ErrorKind::kPermanent, "EVP_DigestUpdate failed");
       }
+      continue;
     }
-  }
-  if (!in.eof()) {
-    return fail(ErrorKind::kTransient, "read " + path.string() + ": failed", EIO);
+    if (n == 0) {
+      break;
+    }
+    return fail(ErrorKind::kTransient, "read " + path.string() + ": failed", errno);
   }
   std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
   unsigned int digest_len = 0;

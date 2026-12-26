@@ -33,8 +33,10 @@ struct AtomicWriteOps {
   int (*rename_fn)(const char* old_path, const char* new_path) = nullptr;
 };
 
+Result<void> mkdir_all(const std::filesystem::path& path);
+
 Result<void> write_file_atomic(const std::filesystem::path& path, std::string_view data,
-                               const AtomicWriteOps& ops = {});
+                               const AtomicWriteOps& ops = {}, mode_t mode = 0600);
 
 std::string go_format_float_g(double value);
 

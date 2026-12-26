@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include <fcntl.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): mkstemp is POSIX.
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -12,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -145,8 +148,70 @@ std::string go_format_float_g(double value) {
   return out;
 }
 
+int create_temp_file(const std::filesystem::path& dir, const std::filesystem::path& base,
+                     mode_t mode, std::string& tmpl_out) {
+  if (mode == 0600) {
+    tmpl_out = (dir / (base.string() + ".tmp.XXXXXX")).string();
+    return ::mkstemp(tmpl_out.data());
+  }
+  // Use O_CREAT|O_EXCL so the kernel applies the process umask without touching global state.
+  std::random_device rd;
+  for (int attempt = 0; attempt < 128; ++attempt) {
+    const std::uint64_t r = (static_cast<std::uint64_t>(rd()) << 32U) ^ rd();
+    tmpl_out = (dir / std::format("{}.tmp.{:016x}", base.string(), r)).string();
+    const int fd = ::open(tmpl_out.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+    if (fd >= 0 || errno != EEXIST) {
+      return fd;
+    }
+  }
+  errno = EEXIST;
+  return -1;
+}
+
+Result<void> mkdir_all(const std::filesystem::path& path) {
+  if (path.native().find('\0') != std::string::npos) {
+    return fail(ErrorKind::kInvalid, "mkdir: name contains a zero byte", EINVAL);
+  }
+  if (path.empty()) {
+    return {};
+  }
+  // Create each missing component with 0755 so the kernel applies umask, matching Go's MkdirAll.
+  std::filesystem::path cur;
+  for (const auto& part : path) {
+    cur /= part;
+    if (part.empty() || part == "/") {
+      continue;
+    }
+    if (::mkdir(cur.c_str(), 0755) == 0) {
+      continue;
+    }
+    const int err = errno;
+    if (err == EEXIST) {
+      struct stat st{};
+      if (::stat(cur.c_str(), &st) != 0) {
+        const int st_err = errno;
+        return fail(
+            ErrorKind::kPermanent,
+            std::format("mkdir {}: {}", cur.string(), std::generic_category().message(st_err)),
+            st_err);
+      }
+      if (S_ISDIR(st.st_mode)) {
+        continue;
+      }
+      return fail(
+          ErrorKind::kPermanent,
+          std::format("mkdir {}: {}", cur.string(), std::generic_category().message(ENOTDIR)),
+          ENOTDIR);
+    }
+    return fail(ErrorKind::kPermanent,
+                std::format("mkdir {}: {}", cur.string(), std::generic_category().message(err)),
+                err);
+  }
+  return {};
+}
+
 Result<void> write_file_atomic(const std::filesystem::path& path, std::string_view data,
-                               const AtomicWriteOps& ops) {
+                               const AtomicWriteOps& ops, mode_t mode) {
   if (path.native().find('\0') != std::string::npos) {
     return fail(ErrorKind::kInvalid, "write file: name contains a zero byte", EINVAL);
   }
@@ -160,15 +225,14 @@ Result<void> write_file_atomic(const std::filesystem::path& path, std::string_vi
     dir = ".";
   }
 
-  std::error_code ec;
-  std::filesystem::create_directories(dir, ec);
-  if (ec) {
-    return fail(ErrorKind::kPermanent,
-                std::format("mkdir for \"{}\": {}", path.string(), ec.message()), ec.value());
+  if (auto ok = mkdir_all(dir); !ok) {
+    return fail(ok.error().kind,
+                std::format("mkdir for \"{}\": {}", path.string(), ok.error().message),
+                ok.error().code);
   }
 
-  std::string tmpl = (dir / (base.string() + ".tmp.XXXXXX")).string();
-  const int raw_fd = ::mkstemp(tmpl.data());
+  std::string tmpl;
+  const int raw_fd = create_temp_file(dir, base, mode, tmpl);
   if (raw_fd < 0) {
     const int err = errno;
     return fail(ErrorKind::kPermanent,

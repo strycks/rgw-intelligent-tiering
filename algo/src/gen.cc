@@ -20,10 +20,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "artifact_codec.h"
 #include "tiering/algo/dist.h"
 #include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
@@ -497,11 +497,9 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
   if (auto ok = validate_generator_config(cfg); !ok) {
     return std::unexpected(ok.error());
   }
-  std::error_code ec;
-  std::filesystem::create_directories(out_dir, ec);
-  if (ec) {
-    return fail(ErrorKind::kPermanent, "create outDir " + out_dir.string() + ": " + ec.message(),
-                ec.value());
+  if (auto ok = artifact_detail::mkdir_all(out_dir); !ok) {
+    return fail(ErrorKind::kPermanent,
+                "create outDir " + out_dir.string() + ": " + ok.error().message, ok.error().code);
   }
 
   const FileWriterOpener open_fn = opener ? opener : FileWriterOpener(default_open_writer);
