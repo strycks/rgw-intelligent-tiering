@@ -91,7 +91,8 @@ class ScheduleStore : public ObjectLister {
   virtual Result<void> remove_key(std::string_view oid, std::string_view key) = 0;
   virtual Result<void> remove_object(std::string_view oid) = 0;
   // Gives kConflict if the object changed since `version` was read. This is what keeps an entry
-  // that ingress adds while the scheduler finishes the object.
+  // that ingress adds while the scheduler finishes the object. Version 0 means missing and
+  // gives kInvalid before any operation.
   virtual Result<void> remove_object_if_version(std::string_view oid, std::uint64_t version) = 0;
 };
 

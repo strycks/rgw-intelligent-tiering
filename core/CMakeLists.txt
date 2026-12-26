@@ -5,7 +5,7 @@ find_package(nlohmann_json 3.10 REQUIRED)
 add_library(tiering_core STATIC src/access_event.cc src/bucket_control.cc src/clock.cc
                                 src/ewma.cc src/fake_clock.cc src/go_json.cc src/go_math.cc
                                 src/interfaces.cc
-                                src/policy.cc src/rados_names.cc src/storage_key.cc
+                                src/policy.cc src/rados_names.cc src/storage_key.cc src/store_error.cc
                                 src/strict_json.cc src/tiering_state.cc src/transition_protocol.cc)
 target_include_directories(tiering_core PUBLIC include)
 target_link_libraries(tiering_core PUBLIC tiering_options Threads::Threads
@@ -20,3 +20,7 @@ tiering_test(core_test SOURCES tests/access_event_test.cc tests/bucket_control_t
              LIBS tiering_core)
 target_compile_definitions(core_test PRIVATE
                            TIERING_CORE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
+add_library(tiering_fakes STATIC src/fake_pools.cc)
+target_link_libraries(tiering_fakes PUBLIC tiering_core)
+tiering_test(store_test SOURCES tests/store_test.cc tests/fake_pools_test.cc LIBS tiering_fakes)
