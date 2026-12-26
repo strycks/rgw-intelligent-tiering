@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "temp_dir.h"
 #include "tiering/algo/dist.h"
 #include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
@@ -36,26 +37,6 @@
 
 namespace tiering::algo {
 namespace {
-
-class TempDir {
- public:
-  explicit TempDir(std::string_view tag) {
-    static std::uint64_t seq = 0;
-    path_ = std::filesystem::temp_directory_path() /
-            ("tiering_gen_test_" + std::string(tag) + "_" + std::to_string(++seq));
-    std::filesystem::remove_all(path_);
-    std::filesystem::create_directories(path_);
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-  TempDir(TempDir&&) = delete;
-  TempDir& operator=(TempDir&&) = delete;
-  ~TempDir() { std::filesystem::remove_all(path_); }
-  const std::filesystem::path& path() const { return path_; }
-
- private:
-  std::filesystem::path path_;
-};
 
 std::filesystem::path example_path(const std::string& name) {
   return std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) / "synthetic" / name;

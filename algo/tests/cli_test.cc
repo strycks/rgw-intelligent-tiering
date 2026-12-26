@@ -10,38 +10,16 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "temp_dir.h"
 
 extern char** environ;
 
 namespace tiering::algo {
 namespace {
-
-class TempDir {
- public:
-  explicit TempDir(std::string_view tag) {
-    std::string tmpl = (std::filesystem::temp_directory_path() / "tiering_cli_test_").string();
-    tmpl.append(tag);
-    tmpl.append("_XXXXXX");
-    char* created = mkdtemp(tmpl.data());
-    if (created == nullptr) {
-      throw std::runtime_error("mkdtemp failed");
-    }
-    path_ = created;
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-  TempDir(TempDir&&) = delete;
-  TempDir& operator=(TempDir&&) = delete;
-  ~TempDir() { std::filesystem::remove_all(path_); }
-  const std::filesystem::path& path() const { return path_; }
-
- private:
-  std::filesystem::path path_;
-};
 
 struct ProcResult {
   int exit_code = -1;
