@@ -30,3 +30,12 @@ add_subdirectory(rados)
 tiering_test(socket_client_test SOURCES tests/socket_transition_client_test.cc LIBS tiering_core)
 target_link_options(socket_client_test PRIVATE -Wl,--wrap=send -Wl,--wrap=recv -Wl,--wrap=connect
                     -Wl,--wrap=poll -Wl,--wrap=__poll_chk -Wl,--wrap=getsockopt)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_library(transition_flags STATIC tools/flags.cc)
+target_link_libraries(transition_flags PUBLIC tiering_core)
+add_executable(rgw-tier-transition-cli tools/cli.cc)
+target_link_libraries(rgw-tier-transition-cli PRIVATE transition_flags)
+add_test(NAME TransitionCli.OutputAndExitCodes
+         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/transition_cli_test.py
+                 $<TARGET_FILE:rgw-tier-transition-cli>)
