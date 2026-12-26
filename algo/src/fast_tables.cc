@@ -27,6 +27,9 @@ namespace {
 
 Result<void> check_limit(const Dataset& data, double alpha, std::int64_t minimum, Windows windows,
                          std::int64_t limit) {
+  if (limit <= 0) {
+    return {};
+  }
   // Budget both a record and a possible transition, even when buckets later coincide.
   std::uint64_t days = 0;
   for (const auto& obj : data.objects) {
@@ -46,7 +49,7 @@ Result<void> check_limit(const Dataset& data, double alpha, std::int64_t minimum
     days += length;
   }
 
-  if (limit > 0 && days * 2 > static_cast<std::uint64_t>(limit)) {
+  if (days * 2 > static_cast<std::uint64_t>(limit)) {
     return fail(ErrorKind::kInvalid,
                 std::format("max_records exceeded (alpha={}): count {} > limit {}",
                             artifact_detail::go_format_float_g(alpha), days * 2, limit));

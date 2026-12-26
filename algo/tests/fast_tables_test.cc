@@ -40,6 +40,20 @@ TEST(Fast, RejectsExcessRecordsBeforeReplay) {
   EXPECT_EQ(exceeded.error().message, "max_records exceeded (alpha=1e-07): count 14 > limit 13");
 }
 
+TEST(Fast, UnlimitedBuildSkipsRecordCounting) {
+  const auto end = std::numeric_limits<std::int64_t>::max();
+  Dataset data;
+  data.objects = {{"a", 0, "", 0, end, 10, {}}, {"b", 1, "", 0, end, 10, {}}};
+  const std::vector<std::string> tiers{"T0", "T1"};
+  // Counting both lifetimes would overflow. Invalid alpha stops replay on day zero.
+  for (int limit : {0, -1}) {
+    auto result = build_alpha_tables(data, CostModel{}, tiers, 0, 1, std::array{1.}, 0,
+                                     {0, 0, 5, end}, limit);
+    ASSERT_FALSE(result);
+    EXPECT_TRUE(result.error().message.starts_with("ewma update obj a day 0:"));
+  }
+}
+
 TEST(Fast, CountsLongLifetimesWithoutWrapping) {
   Dataset data;
   const auto end = std::numeric_limits<std::int64_t>::max();
