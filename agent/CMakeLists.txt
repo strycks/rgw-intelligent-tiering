@@ -2,7 +2,7 @@
 set(AGENT_SOURCES src/assembly.cc src/config.cc src/control_cache.cc src/countersum.cc
                   src/dispatch.cc src/lane.cc src/lifecycle.cc src/transition.cc src/worker.cc
                   src/gc.cc src/job.cc src/metrics.cc src/page_readers.cc src/reaper.cc
-                  src/scheduler.cc src/thread_group.cc)
+                  src/reconcile.cc src/scheduler.cc src/thread_group.cc)
 if(TIERING_FAULT_HOOKS)
   list(APPEND AGENT_SOURCES src/fault_hooks.cc)
 else()
@@ -26,6 +26,7 @@ tiering_test(agent_test SOURCES tests/assembly_test.cc tests/config_test.cc
              tests/lane_test.cc tests/lane_stress_test.cc tests/reaper_test.cc
              tests/schedule_oid_test.cc tests/scheduler_scale_test.cc tests/scheduler_test.cc
              tests/object_oid_test.cc
+             tests/reconcile_test.cc
              LIBS tiering_agent tiering_fakes)
 target_compile_definitions(agent_test PRIVATE
                            AGENT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
