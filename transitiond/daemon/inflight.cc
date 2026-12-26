@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-#include "protocol.h"
+#include "tiering/transition_protocol.h"
 
 namespace rgw::tier::transition {
 
@@ -51,8 +51,11 @@ std::optional<InflightSet::Guard> InflightSet::try_acquire(std::string key) {
 std::optional<InflightSet::Guard> InflightSet::try_acquire(std::string_view tenant,
                                                            std::string_view bucket_instance_id,
                                                            std::string_view storage_key_K) {
-  std::string canon = canonical_inflight_key(tenant, bucket_instance_id, storage_key_K);
-  return try_acquire(std::move(canon));
+  auto canon = tiering::canonical_inflight_key(tenant, bucket_instance_id, storage_key_K);
+  if (!canon) {
+    return std::nullopt;
+  }
+  return try_acquire(std::move(*canon));
 }
 
 void InflightSet::erase_key(const std::string& key) {

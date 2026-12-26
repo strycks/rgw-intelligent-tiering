@@ -14,8 +14,8 @@
 #include "index_lookup.h"
 #include "inflight.h"
 #include "metrics.h"
-#include "protocol.h"
 #include "test_hooks.h"
+#include "tiering/transition.h"
 
 namespace rgw::sal {
 class Driver;
@@ -46,23 +46,24 @@ int init_sal(const Config& cfg, SalContext* out_ctx, std::string* err_msg);
 void shutdown_sal(SalContext* ctx);
 
 struct DiscoverResult {
-  Response response;
+  tiering::TransitionResponse response;
   LookupTrace trace;
 };
 
 struct TransitionResult {
-  Response response;
+  tiering::TransitionResponse response;
   std::string_view decision;
   LookupTrace trace;
   TransitionPhases phases;
 };
 
 // Executes DISCOVER operation and returns snapshot and lookup trace.
-DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_id);
+DiscoverResult execute_discover(SalContext* ctx, const tiering::TransitionRequest& req,
+                                int worker_id);
 
 // Executes TRANSITION operation and returns classified Outcome, decision, trace, and phases.
-TransitionResult execute_transition(SalContext* ctx, const Request& req, int worker_id,
-                                    InflightSet& inflight, std::stop_token stop);
+TransitionResult execute_transition(SalContext* ctx, const tiering::TransitionRequest& req,
+                                    int worker_id, InflightSet& inflight, std::stop_token stop);
 
 }  // namespace rgw::tier::transition
 

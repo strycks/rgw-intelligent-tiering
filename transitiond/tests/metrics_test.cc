@@ -7,7 +7,8 @@
 #include <string>
 
 #include "daemon/index_lookup.h"
-#include "daemon/protocol.h"
+#include "tiering/transition.h"
+#include "tiering/transition_protocol.h"
 
 namespace rgw::tier::transition {
 
@@ -37,11 +38,13 @@ TEST(Metrics, MetricsJsonFormat) {
 
 TEST(Metrics, RecordOutcomeUpdates) {
   Metrics m;
-  record_outcome(m, Op::Discover, Outcome::Discovered, 0, 100);
+  record_outcome(m, tiering::TransitionOp::kDiscover, tiering::TransitionOutcome::kDiscovered, 0,
+                 100);
   ASSERT_EQ(m.discover_total.load(), 1);
   ASSERT_EQ(m.outcome_discovered.load(), 1);
 
-  record_outcome(m, Op::Transition, Outcome::Completed, 1048576, 500);
+  record_outcome(m, tiering::TransitionOp::kTransition, tiering::TransitionOutcome::kCompleted,
+                 1048576, 500);
   ASSERT_EQ(m.transition_total.load(), 1);
   ASSERT_EQ(m.outcome_completed.load(), 1);
   ASSERT_EQ(m.completed_bytes.load(), 1048576);
@@ -49,14 +52,15 @@ TEST(Metrics, RecordOutcomeUpdates) {
   ASSERT_EQ(m.transition_duration_us_max.load(), 500);
 
   // Transition with larger duration updates max
-  record_outcome(m, Op::Transition, Outcome::Completed, 1048576, 800);
+  record_outcome(m, tiering::TransitionOp::kTransition, tiering::TransitionOutcome::kCompleted,
+                 1048576, 800);
   ASSERT_EQ(m.transition_total.load(), 2);
   ASSERT_EQ(m.completed_bytes.load(), 2097152);
   ASSERT_EQ(m.transition_duration_us_sum.load(), 1300);
   ASSERT_EQ(m.transition_duration_us_max.load(), 800);
 
   // Transition with smaller duration does not lower max
-  record_outcome(m, Op::Transition, Outcome::Stale, 0, 300);
+  record_outcome(m, tiering::TransitionOp::kTransition, tiering::TransitionOutcome::kStale, 0, 300);
   ASSERT_EQ(m.outcome_stale.load(), 1);
   ASSERT_EQ(m.transition_duration_us_max.load(), 800);
 }
@@ -64,8 +68,9 @@ TEST(Metrics, RecordOutcomeUpdates) {
 TEST(Metrics, TransitionLogJsonFormat) {
   LookupTrace trace{LookupPath::Point, 1200};
   TransitionPhases phases{3000, 2000000};
-  std::string log = format_transition_log_json(R"(job-"1")", Outcome::Completed, 0, 2500000,
-                                               1048576, "COLD", "COLD", "row5", trace, phases);
+  std::string log =
+      format_transition_log_json(R"(job-"1")", tiering::TransitionOutcome::kCompleted, 0, 2500000,
+                                 1048576, "COLD", "COLD", "row5", trace, phases);
 
   const std::string expected =
       R"({"event":"transition","job_id":"job-\"1\"","outcome":"COMPLETED","error_code":0,"duration_us":2500000,"size":1048576,"target":"COLD","storage_class":"COLD","decision":"row5","lookup":"point","lookup_us":1200,"precheck_us":3000,"copy_us":2000000})";
@@ -174,8 +179,8 @@ TEST(Metrics, OrdersLookupFields) {
 
 TEST(Metrics, EscapesDiscoverJobId) {
   LookupTrace trace{LookupPath::Point, 1500};
-  std::string log =
-      format_discover_log_json(R"(job-"disc"\1)", Outcome::Discovered, 0, 2500, trace);
+  std::string log = format_discover_log_json(
+      R"(job-"disc"\1)", tiering::TransitionOutcome::kDiscovered, 0, 2500, trace);
   std::string expected =
       R"({"event":"discover","job_id":"job-\"disc\"\\1","outcome":"DISCOVERED","error_code":0,"duration_us":2500,"lookup":"point","lookup_us":1500})";
   ASSERT_EQ(log, expected);
@@ -188,8 +193,9 @@ TEST(Metrics, OmitsPostcheckFields) {
 
   LookupTrace trace{LookupPath::Point, 1000};
   TransitionPhases phases{2000, 3000000};
-  std::string log = format_transition_log_json("job-test", Outcome::Completed, 0, 3002000, 1024,
-                                               "COLD", "COLD", "rc_ok", trace, phases);
+  std::string log =
+      format_transition_log_json("job-test", tiering::TransitionOutcome::kCompleted, 0, 3002000,
+                                 1024, "COLD", "COLD", "rc_ok", trace, phases);
   ASSERT_TRUE(log.find("postcheck") == std::string::npos);
 
   // Field copy_us is the last field

@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include "protocol.h"
+#include "tiering/transition.h"
 
 namespace rgw::tier::transition {
 
@@ -20,7 +20,7 @@ inline constexpr int kErrBusyResharding = 2300;
 std::string canonical_storage_class(std::string_view sc);
 
 // Maps errno (negative integer or positive RGW error code) to wire Outcome.
-Outcome map_errno(int err_code) noexcept;
+tiering::TransitionOutcome map_errno(int err_code) noexcept;
 
 // Checks whether an errno represents a transient, retryable condition.
 bool is_retryable(int err_code) noexcept;
@@ -38,7 +38,7 @@ struct DiscoveredSnapshot {
 enum class NativeDecision : uint8_t { Ok, OkUnfenced, Canceled, Enoent, Retryable, Error };
 
 struct NativeClassification {
-  Outcome outcome{Outcome::InternalError};
+  tiering::TransitionOutcome outcome{tiering::TransitionOutcome::kInternalError};
   int32_t error_code{0};
   NativeDecision decision{NativeDecision::Error};
 };

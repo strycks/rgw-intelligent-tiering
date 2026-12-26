@@ -69,7 +69,8 @@ int find_exact_entry(const DoutPrefixProvider* dpp, rgw::sal::Bucket* bucket,
 // Reads the index shard of (bucket, split) once with omap_get_vals_by_keys and resolves the entry.
 // Returns 0 + *out (Use), -ENOENT (NotFound), or a Resolution of kind Fallback in *res.
 int point_lookup(const DoutPrefixProvider* dpp, rgw::sal::Driver* driver, rgw::sal::Bucket* bucket,
-                 const SplitKey& split, rgw_bucket_dir_entry* out, Resolution* res) {
+                 const tiering::ParsedStorageKey& split, rgw_bucket_dir_entry* out,
+                 Resolution* res) {
   RGWBucketInfo& info = bucket->get_info();
   if (info.layout.current_index.layout.type != rgw::BucketIndexType::Normal) {
     res->kind = Resolution::Kind::Fallback;
@@ -77,10 +78,10 @@ int point_lookup(const DoutPrefixProvider* dpp, rgw::sal::Driver* driver, rgw::s
     return 0;
   }
 
-  rgw_obj_key okey(split.object_name, split.instance);
+  rgw_obj_key okey(split.object_name, split.version_id);
   rgw_obj obj(bucket->get_key(), okey);
   const std::string N = okey.get_index_key_name();
-  IndexKeys ik = build_index_keys(N, split.instance);
+  IndexKeys ik = build_index_keys(N, split.version_id);
   const std::vector<std::string> keys = ik.all();
   const std::set<std::string> keys_set(keys.begin(), keys.end());
 
@@ -133,7 +134,7 @@ int point_lookup(const DoutPrefixProvider* dpp, rgw::sal::Driver* driver, rgw::s
     views[k] = std::move(view);
   }
 
-  *res = resolve_index_entry(N, split.instance, views);
+  *res = resolve_index_entry(N, split.version_id, views);
   if (res->kind == Resolution::Kind::Use) {
     auto it = decoded_entries.find(res->key);
     if (it != decoded_entries.end()) {
@@ -152,10 +153,11 @@ int point_lookup(const DoutPrefixProvider* dpp, rgw::sal::Driver* driver, rgw::s
 
 // Mode dispatch + fallback. Same return contract as find_exact_entry (0, -ENOENT, <0).
 int find_entry(const DoutPrefixProvider* dpp, SalContext* ctx, rgw::sal::Bucket* bucket,
-               const SplitKey& split, rgw_bucket_dir_entry* out, LookupTrace* trace) {
+               const tiering::ParsedStorageKey& split, rgw_bucket_dir_entry* out,
+               LookupTrace* trace) {
   const auto t0 = std::chrono::steady_clock::now();
   if (ctx->config->index_lookup == IndexLookupMode::List) {
-    int r = find_exact_entry(dpp, bucket, split.object_name, split.instance, out);
+    int r = find_exact_entry(dpp, bucket, split.object_name, split.version_id, out);
     if (trace) {
       trace->path = LookupPath::List;
       trace->lookup_us = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -179,7 +181,7 @@ int find_entry(const DoutPrefixProvider* dpp, SalContext* ctx, rgw::sal::Bucket*
 
   // only Use/NotFound from the point read are returned directly; every other result falls back to
   // find_exact_entry exactly once, without retry or sleep.
-  r = find_exact_entry(dpp, bucket, split.object_name, split.instance, out);
+  r = find_exact_entry(dpp, bucket, split.object_name, split.version_id, out);
   if (trace) {
     trace->path = res.path;
     trace->lookup_us =

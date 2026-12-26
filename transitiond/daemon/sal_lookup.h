@@ -3,6 +3,7 @@
 #include "rgw_common.h"
 #include "rgw_sal.h"
 #include "sal_backend.h"
+#include "tiering/storage_key.h"
 namespace rgw::tier::transition {
 enum class HeadLookupStatus {
   Ok,              // head read succeeded; obj/state valid
@@ -32,7 +33,8 @@ int find_exact_entry(const DoutPrefixProvider* dpp, rgw::sal::Bucket* bucket,
                      const std::string& object_name, const std::string& listed_instance,
                      rgw_bucket_dir_entry* out_entry);
 int find_entry(const DoutPrefixProvider* dpp, SalContext* ctx, rgw::sal::Bucket* bucket,
-               const SplitKey& split, rgw_bucket_dir_entry* out, LookupTrace* trace);
+               const tiering::ParsedStorageKey& split, rgw_bucket_dir_entry* out,
+               LookupTrace* trace);
 HeadLookup lookup_head(const DoutPrefixProvider* dpp, rgw::sal::Bucket* bucket,
                        const std::string& object_name, const std::string& listed_instance,
                        const rgw_bucket_dir_entry& entry);

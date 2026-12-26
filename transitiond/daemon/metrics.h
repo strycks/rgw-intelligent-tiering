@@ -9,7 +9,8 @@
 #include <string_view>
 
 #include "index_lookup.h"
-#include "protocol.h"
+#include "tiering/transition.h"
+#include "tiering/transition_protocol.h"
 
 namespace rgw::tier::transition {
 
@@ -73,7 +74,8 @@ struct TransitionPhases {
 };
 
 // Records operation execution metrics atomically.
-void record_outcome(Metrics& m, Op op, Outcome outcome, uint64_t size, uint64_t duration_us);
+void record_outcome(Metrics& m, tiering::TransitionOp op, tiering::TransitionOutcome outcome,
+                    uint64_t size, uint64_t duration_us);
 
 // Path None records nothing. Otherwise increments lookup_<path> and adds lookup_us to sum/max.
 void record_lookup(Metrics& m, const LookupTrace& t);
@@ -87,15 +89,16 @@ std::string format_metrics_json(const Metrics& m, std::string_view ts);
 // Formats a single transition operation log entry into a single-line JSON string.
 // Escapes job_id and ensures no sensitive keys or tenant/bucket identities are
 // logged.
-std::string format_transition_log_json(std::string_view job_id, Outcome outcome, int32_t error_code,
-                                       uint64_t duration_us, uint64_t size, std::string_view target,
-                                       std::string_view storage_class, std::string_view decision,
-                                       const LookupTrace& trace = {},
+std::string format_transition_log_json(std::string_view job_id, tiering::TransitionOutcome outcome,
+                                       int32_t error_code, uint64_t duration_us, uint64_t size,
+                                       std::string_view target, std::string_view storage_class,
+                                       std::string_view decision, const LookupTrace& trace = {},
                                        const TransitionPhases& phases = {});
 
 // Formats a single discover operation log entry into a single-line JSON string.
-std::string format_discover_log_json(std::string_view job_id, Outcome outcome, int32_t error_code,
-                                     uint64_t duration_us, const LookupTrace& trace);
+std::string format_discover_log_json(std::string_view job_id, tiering::TransitionOutcome outcome,
+                                     int32_t error_code, uint64_t duration_us,
+                                     const LookupTrace& trace);
 
 // Returns current UTC timestamp in ISO 8601 format (e.g. "2026-09-24T10:00:00Z").
 std::string current_utc_timestamp();

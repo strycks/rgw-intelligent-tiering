@@ -23,7 +23,6 @@
 #include "include/rados/librados.hpp"
 #include "include/scope_guard.h"
 #include "index_lookup.h"
-#include "protocol.h"
 #include "rgw_common.h"
 #include "rgw_http_client_curl.h"
 #include "rgw_rados.h"

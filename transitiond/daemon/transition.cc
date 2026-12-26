@@ -7,8 +7,8 @@
 
 namespace rgw::tier::transition {
 
-TransitionResult execute_transition(SalContext* ctx, const Request& req, int worker_id,
-                                    InflightSet& inflight, std::stop_token stop) {
+TransitionResult execute_transition(SalContext* ctx, const tiering::TransitionRequest& req,
+                                    int worker_id, InflightSet& inflight, std::stop_token stop) {
   const auto t0 = std::chrono::steady_clock::now();
   const std::string prefix_str = "rgw-tier-transitiond[w" + std::to_string(worker_id) + "]: ";
   DoutPrefix dpp(ctx->cct.get(), dout_subsys, prefix_str.c_str());
@@ -16,7 +16,7 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   LookupTrace trace;
   TransitionPhases phases;
 
-  auto make_result = [&](Response r, std::string_view d) -> TransitionResult {
+  auto make_result = [&](tiering::TransitionResponse r, std::string_view d) -> TransitionResult {
     if (phases.precheck_us == 0) {
       phases.precheck_us = std::chrono::duration_cast<std::chrono::microseconds>(
                                std::chrono::steady_clock::now() - t0)
@@ -25,13 +25,12 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
     return {std::move(r), d, trace, phases};
   };
 
-  SplitKey split;
-  KeyParseError kerr = split_storage_key(req.storage_key_K, &split);
-  if (kerr != KeyParseError::Ok) {
-    Response resp;
-    resp.outcome = Outcome::InvalidRequest;
+  const auto split = tiering::parse_transition_storage_key(req.object.storage_key);
+  if (!split) {
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     resp.job_id = req.job_id;
-    resp.message = key_parse_error_to_string(kerr);
+    resp.message = split.error().message;
     return make_result(std::move(resp), "pre_invalid_key");
   }
 
@@ -39,8 +38,8 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   const auto& allowed_classes = ctx->config->allowed_storage_classes;
   if (std::find(allowed_classes.begin(), allowed_classes.end(), req.target_storage_class) ==
       allowed_classes.end()) {
-    Response resp;
-    resp.outcome = Outcome::InvalidRequest;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     resp.job_id = req.job_id;
     resp.message =
         "target storage class not in allowed_storage_classes: " + req.target_storage_class;
@@ -48,10 +47,11 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   }
 
   // Try acquire in-flight guard
-  auto guard = inflight.try_acquire(req.tenant, req.bucket_instance_id, req.storage_key_K);
+  auto guard = inflight.try_acquire(req.object.bucket.tenant, req.object.bucket.instance,
+                                    req.object.storage_key);
   if (!guard.has_value()) {
-    Response resp;
-    resp.outcome = Outcome::Busy;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kBusy;
     resp.error_code = -EBUSY;
     resp.job_id = req.job_id;
     resp.message = "identity is currently undergoing transition in this daemon";
@@ -59,26 +59,27 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   }
 
   if (stop.stop_requested()) {
-    Response resp;
-    resp.outcome = Outcome::ShuttingDown;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kShuttingDown;
     resp.job_id = req.job_id;
     resp.message = "daemon is shutting down";
     return make_result(std::move(resp), "pre_shutting_down");
   }
 
-  const rgw_bucket bucket_key(req.tenant, req.bucket_name, req.bucket_instance_id);
+  const rgw_bucket bucket_key(req.object.bucket.tenant, req.bucket_name,
+                              req.object.bucket.instance);
   std::unique_ptr<rgw::sal::Bucket> bucket;
   int r = ctx->driver->load_bucket(&dpp, bucket_key, &bucket, null_yield);
   if (r == -ENOENT) {
-    Response resp;
-    resp.outcome = Outcome::NotFound;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kNotFound;
     resp.error_code = -kErrNoSuchBucket;
     resp.job_id = req.job_id;
     resp.message = "bucket not found";
     return make_result(std::move(resp), "pre_bucket_not_found");
   }
   if (r < 0) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(r);
     resp.error_code = r;
     resp.job_id = req.job_id;
@@ -92,8 +93,8 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   const auto& allowed_placements = ctx->config->allowed_placement_ids;
   if (std::find(allowed_placements.begin(), allowed_placements.end(), placement_id) ==
       allowed_placements.end()) {
-    Response resp;
-    resp.outcome = Outcome::InvalidRequest;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     resp.job_id = req.job_id;
     resp.message = "bucket placement rule not in allowed_placement_ids: " + placement_id;
     return make_result(std::move(resp), "pre_placement_not_allowed");
@@ -103,8 +104,8 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   target.inherit_from(bucket->get_placement_rule());
   target.storage_class = req.target_storage_class;
   if (!ctx->driver->valid_placement(target)) {
-    Response resp;
-    resp.outcome = Outcome::InvalidRequest;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     resp.error_code = -EINVAL;
     resp.job_id = req.job_id;
     resp.message = "invalid placement target for storage class: " + req.target_storage_class;
@@ -114,8 +115,8 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   std::unique_ptr<rgw::sal::PlacementTier> tier;
   int tier_r = ctx->driver->get_zone()->get_zonegroup().get_placement_tier(target, &tier);
   if (tier_r == 0 && tier && tier->get_tier_type() == "cloud-s3") {
-    Response resp;
-    resp.outcome = Outcome::Unsupported;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kUnsupported;
     resp.error_code = -ENOTSUP;
     resp.job_id = req.job_id;
     resp.message = "cloud-s3 tier not supported";
@@ -123,17 +124,17 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   }
 
   rgw_bucket_dir_entry entry;
-  r = find_entry(&dpp, ctx, bucket.get(), split, &entry, &trace);
+  r = find_entry(&dpp, ctx, bucket.get(), *split, &entry, &trace);
   if (r == -ENOENT) {
-    Response resp;
-    resp.outcome = Outcome::NotFound;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kNotFound;
     resp.error_code = -ENOENT;
     resp.job_id = req.job_id;
     resp.message = "object or version not found";
     return make_result(std::move(resp), "pre_entry_not_found");
   }
   if (r < 0) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(r);
     resp.error_code = r;
     resp.job_id = req.job_id;
@@ -148,21 +149,22 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   discovered.storage_class = canonical_storage_class(entry.meta.storage_class);
   discovered.is_current = entry.is_current();
 
-  auto make_discovered_response = [&](Outcome outcome, int error_code, std::string msg,
-                                      const DiscoveredSnapshot& snap) {
-    Response resp;
+  auto make_discovered_response = [&](tiering::TransitionOutcome outcome, int error_code,
+                                      std::string msg, const DiscoveredSnapshot& snap) {
+    tiering::TransitionResponse resp;
     resp.outcome = outcome;
-    resp.snapshot_flags = kSnapshotPresent;
-    if (snap.id_tag_real) resp.snapshot_flags |= kSnapshotIdTagReal;
-    if (snap.is_current) resp.snapshot_flags |= kSnapshotIsCurrent;
     resp.error_code = error_code;
-    resp.mtime_ns = snap.mtime_ns;
-    resp.olh_epoch = snap.olh_epoch;
-    resp.size = snap.size;
+    resp.snapshot = tiering::ObjectSnapshot{
+        .mtime_ns = snap.mtime_ns,
+        .olh_epoch = snap.olh_epoch,
+        .size = snap.size,
+        .storage_class = snap.storage_class,
+        .has_id_tag = snap.id_tag_real,
+        .is_current = snap.is_current,
+    };
     resp.duration_us =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0)
             .count();
-    resp.storage_class = snap.storage_class;
     resp.job_id = req.job_id;
     resp.message = std::move(msg);
     return resp;
@@ -180,37 +182,36 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
 
   // Reject CloudTiered objects
   if (entry.meta.category == RGWObjCategory::CloudTiered) {
-    return make_result(make_discovered_response(Outcome::Unsupported, -ENOTSUP,
+    return make_result(make_discovered_response(tiering::TransitionOutcome::kUnsupported, -ENOTSUP,
                                                 "object is cloud tiered", discovered),
                        "pre_cloud_tiered");
   }
 
   // Check expected mtime fence
-  if ((req.request_flags & kReqFlagHasExpectedMtime) &&
-      discovered.mtime_ns != req.expected_mtime_ns) {
-    return make_result(
-        make_discovered_response(Outcome::Stale, -ECANCELED, "expected mtime mismatch", discovered),
-        "pre_expected_mtime_mismatch");
+  if (req.expected_mtime_ns.has_value() && discovered.mtime_ns != *req.expected_mtime_ns) {
+    return make_result(make_discovered_response(tiering::TransitionOutcome::kStale, -ECANCELED,
+                                                "expected mtime mismatch", discovered),
+                       "pre_expected_mtime_mismatch");
   }
 
   // Test hook pause point before head read
   ctx->hooks.precheck_after_index_read();
 
-  HeadLookup hl = lookup_head(&dpp, bucket.get(), split.object_name, split.instance, entry);
+  HeadLookup hl = lookup_head(&dpp, bucket.get(), split->object_name, split->version_id, entry);
 
   // Following the logical head could select a different version, even for an apparent no-op.
   if (hl.status == HeadLookupStatus::NullNoncurrent) {
     DiscoveredSnapshot snap = snapshot_from_entry(hl.entry);
     snap.is_current = false;
     return make_result(make_discovered_response(
-                           Outcome::Unsupported, -ENOTSUP,
+                           tiering::TransitionOutcome::kUnsupported, -ENOTSUP,
                            "non-current null version is not supported by native transition", snap),
                        "pre_null_noncurrent");
   }
 
   if (hl.status == HeadLookupStatus::EntryGone) {
-    Response resp;
-    resp.outcome = Outcome::NotFound;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kNotFound;
     resp.error_code = -ENOENT;
     resp.job_id = req.job_id;
     resp.duration_us =
@@ -223,13 +224,13 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   if (hl.status == HeadLookupStatus::HeadMissing) {
     DiscoveredSnapshot snap = snapshot_from_entry(hl.entry);
     return make_result(
-        make_discovered_response(Outcome::Unknown, -ENOENT,
+        make_discovered_response(tiering::TransitionOutcome::kUnknown, -ENOENT,
                                  "head not found while index entry exists; revalidate", snap),
         "pre_head_missing");
   }
 
   if (hl.status == HeadLookupStatus::ReadError) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(hl.error);
     resp.error_code = hl.error;
     resp.job_id = req.job_id;
@@ -241,7 +242,7 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   }
 
   if (hl.status == HeadLookupStatus::RelistError) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(hl.error);
     resp.error_code = hl.error;
     resp.job_id = req.job_id;
@@ -261,7 +262,7 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   // it provides safety within the daemon without distributed transactions.
   if (head_mtime_ns != discovered.mtime_ns) {
     return make_result(
-        make_discovered_response(Outcome::Stale, -ECANCELED,
+        make_discovered_response(tiering::TransitionOutcome::kStale, -ECANCELED,
                                  "head generation differs from index entry", discovered),
         "pre_head_generation_mismatch");
   }
@@ -275,7 +276,7 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   // index and the head state match the target storage class for this generation. A real ID tag is
   // NOT required for ALREADY_IN_TARGET because no new publication occurs.
   if (discovered.storage_class == target_c && head_class == target_c) {
-    return make_result(make_discovered_response(Outcome::AlreadyInTarget, 0,
+    return make_result(make_discovered_response(tiering::TransitionOutcome::kAlreadyInTarget, 0,
                                                 "already in target storage class", discovered),
                        "pre_already_in_target");
   }
@@ -286,13 +287,13 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   // already reside at target.
   if (discovered.storage_class != head_class) {
     return make_result(
-        make_discovered_response(Outcome::Unknown, 0,
+        make_discovered_response(tiering::TransitionOutcome::kUnknown, 0,
                                  "index and head storage class disagree; revalidate", discovered),
         "pre_index_head_class_mismatch");
   }
 
   if (!discovered.id_tag_real) {
-    return make_result(make_discovered_response(Outcome::Unsupported, -ENOTSUP,
+    return make_result(make_discovered_response(tiering::TransitionOutcome::kUnsupported, -ENOTSUP,
                                                 "missing or fake ID tag fence", discovered),
                        "pre_missing_id_tag");
   }
@@ -320,30 +321,23 @@ TransitionResult execute_transition(SalContext* ctx, const Request& req, int wor
   // classify by r only; no index or head re-read after the native call.
   const NativeClassification nc = classify_native_result(r, discovered.id_tag_real);
 
-  Response resp;
+  tiering::TransitionResponse resp;
   resp.outcome = nc.outcome;
   resp.error_code = nc.error_code;
   resp.job_id = req.job_id;
   resp.duration_us =
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0)
           .count();
-
-  if (nc.decision == NativeDecision::Ok) {
-    resp.snapshot_flags =
-        kSnapshotPresent | kSnapshotIdTagReal | (discovered.is_current ? kSnapshotIsCurrent : 0);
-    resp.mtime_ns = discovered.mtime_ns;
-    resp.olh_epoch = discovered.olh_epoch;
-    resp.size = discovered.size;
-    resp.storage_class = canonical_storage_class(target.storage_class);
-  } else {
-    resp.snapshot_flags = kSnapshotPresent;
-    if (discovered.id_tag_real) resp.snapshot_flags |= kSnapshotIdTagReal;
-    if (discovered.is_current) resp.snapshot_flags |= kSnapshotIsCurrent;
-    resp.mtime_ns = discovered.mtime_ns;
-    resp.olh_epoch = discovered.olh_epoch;
-    resp.size = discovered.size;
-    resp.storage_class = discovered.storage_class;
-  }
+  resp.snapshot = tiering::ObjectSnapshot{
+      .mtime_ns = discovered.mtime_ns,
+      .olh_epoch = discovered.olh_epoch,
+      .size = discovered.size,
+      .storage_class = (nc.decision == NativeDecision::Ok)
+                           ? canonical_storage_class(target.storage_class)
+                           : discovered.storage_class,
+      .has_id_tag = (nc.decision == NativeDecision::Ok) ? true : discovered.id_tag_real,
+      .is_current = discovered.is_current,
+  };
 
   switch (nc.decision) {
     case NativeDecision::Ok:

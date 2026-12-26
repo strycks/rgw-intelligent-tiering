@@ -13,14 +13,16 @@
 
 #include "index_lookup.h"
 #include "json_line.h"
-#include "protocol.h"
+#include "tiering/transition.h"
+#include "tiering/transition_protocol.h"
 
 namespace rgw::tier::transition {
 
-void record_outcome(Metrics& m, Op op, Outcome outcome, uint64_t size, uint64_t duration_us) {
-  if (op == Op::Discover) {
+void record_outcome(Metrics& m, tiering::TransitionOp op, tiering::TransitionOutcome outcome,
+                    uint64_t size, uint64_t duration_us) {
+  if (op == tiering::TransitionOp::kDiscover) {
     m.discover_total.fetch_add(1, std::memory_order_relaxed);
-  } else if (op == Op::Transition) {
+  } else if (op == tiering::TransitionOp::kTransition) {
     m.transition_total.fetch_add(1, std::memory_order_relaxed);
     m.transition_duration_us_sum.fetch_add(duration_us, std::memory_order_relaxed);
 
@@ -31,44 +33,44 @@ void record_outcome(Metrics& m, Op op, Outcome outcome, uint64_t size, uint64_t 
   }
 
   switch (outcome) {
-    case Outcome::Discovered:
+    case tiering::TransitionOutcome::kDiscovered:
       m.outcome_discovered.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Completed:
+    case tiering::TransitionOutcome::kCompleted:
       m.outcome_completed.fetch_add(1, std::memory_order_relaxed);
       m.completed_bytes.fetch_add(size, std::memory_order_relaxed);
       break;
-    case Outcome::AlreadyInTarget:
+    case tiering::TransitionOutcome::kAlreadyInTarget:
       m.outcome_already_in_target.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Stale:
+    case tiering::TransitionOutcome::kStale:
       m.outcome_stale.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::NotFound:
+    case tiering::TransitionOutcome::kNotFound:
       m.outcome_not_found.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Busy:
+    case tiering::TransitionOutcome::kBusy:
       m.outcome_busy.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Overloaded:
+    case tiering::TransitionOutcome::kOverloaded:
       m.overloaded.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Retryable:
+    case tiering::TransitionOutcome::kRetryable:
       m.outcome_retryable.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Unknown:
+    case tiering::TransitionOutcome::kUnknown:
       m.outcome_unknown.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::InvalidRequest:
+    case tiering::TransitionOutcome::kInvalidRequest:
       m.outcome_invalid_request.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::Unsupported:
+    case tiering::TransitionOutcome::kUnsupported:
       m.outcome_unsupported.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::InternalError:
+    case tiering::TransitionOutcome::kInternalError:
       m.outcome_internal_error.fetch_add(1, std::memory_order_relaxed);
       break;
-    case Outcome::ShuttingDown:
+    case tiering::TransitionOutcome::kShuttingDown:
       m.shutting_down_replies.fetch_add(1, std::memory_order_relaxed);
       break;
   }
@@ -200,14 +202,15 @@ std::string format_metrics_json(const Metrics& m, std::string_view ts) {
   return oss.str();
 }
 
-std::string format_transition_log_json(std::string_view job_id, Outcome outcome, int32_t error_code,
-                                       uint64_t duration_us, uint64_t size, std::string_view target,
-                                       std::string_view storage_class, std::string_view decision,
-                                       const LookupTrace& trace, const TransitionPhases& phases) {
+std::string format_transition_log_json(std::string_view job_id, tiering::TransitionOutcome outcome,
+                                       int32_t error_code, uint64_t duration_us, uint64_t size,
+                                       std::string_view target, std::string_view storage_class,
+                                       std::string_view decision, const LookupTrace& trace,
+                                       const TransitionPhases& phases) {
   std::ostringstream oss;
   oss << R"({"event":"transition",)"
       << R"("job_id":")" << escape_json_string(job_id) << R"(",)"
-      << R"("outcome":")" << outcome_to_string(outcome) << R"(",)"
+      << R"("outcome":")" << tiering::transition_outcome_name(outcome) << R"(",)"
       << R"("error_code":)" << error_code << R"(,)"
       << R"("duration_us":)" << duration_us << R"(,)"
       << R"("size":)" << size << R"(,)"
@@ -221,12 +224,13 @@ std::string format_transition_log_json(std::string_view job_id, Outcome outcome,
   return oss.str();
 }
 
-std::string format_discover_log_json(std::string_view job_id, Outcome outcome, int32_t error_code,
-                                     uint64_t duration_us, const LookupTrace& trace) {
+std::string format_discover_log_json(std::string_view job_id, tiering::TransitionOutcome outcome,
+                                     int32_t error_code, uint64_t duration_us,
+                                     const LookupTrace& trace) {
   std::ostringstream oss;
   oss << R"({"event":"discover",)"
       << R"("job_id":")" << escape_json_string(job_id) << R"(",)"
-      << R"("outcome":")" << outcome_to_string(outcome) << R"(",)"
+      << R"("outcome":")" << tiering::transition_outcome_name(outcome) << R"(",)"
       << R"("error_code":)" << error_code << R"(,)"
       << R"("duration_us":)" << duration_us << R"(,)"
       << R"("lookup":")" << lookup_path_to_string(trace.path) << R"(",)"

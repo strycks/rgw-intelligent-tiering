@@ -7,36 +7,39 @@
 
 namespace rgw::tier::transition {
 
-DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_id) {
+DiscoverResult execute_discover(SalContext* ctx, const tiering::TransitionRequest& req,
+                                int worker_id) {
   const std::string prefix_str = "rgw-tier-transitiond[w" + std::to_string(worker_id) + "]: ";
   DoutPrefix dpp(ctx->cct.get(), dout_subsys, prefix_str.c_str());
   LookupTrace trace;
 
-  auto make_result = [&](Response resp) -> DiscoverResult { return {std::move(resp), trace}; };
+  auto make_result = [&](tiering::TransitionResponse resp) -> DiscoverResult {
+    return {std::move(resp), trace};
+  };
 
-  SplitKey split;
-  KeyParseError kerr = split_storage_key(req.storage_key_K, &split);
-  if (kerr != KeyParseError::Ok) {
-    Response resp;
-    resp.outcome = Outcome::InvalidRequest;
+  const auto split = tiering::parse_transition_storage_key(req.object.storage_key);
+  if (!split) {
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     resp.job_id = req.job_id;
-    resp.message = key_parse_error_to_string(kerr);
+    resp.message = split.error().message;
     return make_result(std::move(resp));
   }
 
-  const rgw_bucket bucket_key(req.tenant, req.bucket_name, req.bucket_instance_id);
+  const rgw_bucket bucket_key(req.object.bucket.tenant, req.bucket_name,
+                              req.object.bucket.instance);
   std::unique_ptr<rgw::sal::Bucket> bucket;
   int r = ctx->driver->load_bucket(&dpp, bucket_key, &bucket, null_yield);
   if (r == -ENOENT) {
-    Response resp;
-    resp.outcome = Outcome::NotFound;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kNotFound;
     resp.error_code = -kErrNoSuchBucket;
     resp.job_id = req.job_id;
     resp.message = "bucket not found";
     return make_result(std::move(resp));
   }
   if (r < 0) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(r);
     resp.error_code = r;
     resp.job_id = req.job_id;
@@ -47,17 +50,17 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
   ctx->hooks.after_get_bucket();
 
   rgw_bucket_dir_entry entry;
-  r = find_entry(&dpp, ctx, bucket.get(), split, &entry, &trace);
+  r = find_entry(&dpp, ctx, bucket.get(), *split, &entry, &trace);
   if (r == -ENOENT) {
-    Response resp;
-    resp.outcome = Outcome::NotFound;
+    tiering::TransitionResponse resp;
+    resp.outcome = tiering::TransitionOutcome::kNotFound;
     resp.error_code = -ENOENT;
     resp.job_id = req.job_id;
     resp.message = "object or version not found";
     return make_result(std::move(resp));
   }
   if (r < 0) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.outcome = map_errno(r);
     resp.error_code = r;
     resp.job_id = req.job_id;
@@ -67,16 +70,20 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
 
   ctx->hooks.discover_after_index_read();
 
-  HeadLookup hl = lookup_head(&dpp, bucket.get(), split.object_name, split.instance, entry);
+  HeadLookup hl = lookup_head(&dpp, bucket.get(), split->object_name, split->version_id, entry);
 
   auto make_resp_from_entry = [&](const rgw_bucket_dir_entry& e) {
-    Response resp;
+    tiering::TransitionResponse resp;
     resp.job_id = req.job_id;
-    resp.mtime_ns = to_ns(e.meta.mtime);
-    resp.olh_epoch = e.versioned_epoch;
-    resp.size = e.meta.size;
     resp.duration_us = 0;
-    resp.storage_class = canonical_storage_class(e.meta.storage_class);
+    resp.snapshot = tiering::ObjectSnapshot{
+        .mtime_ns = to_ns(e.meta.mtime),
+        .olh_epoch = e.versioned_epoch,
+        .size = e.meta.size,
+        .storage_class = canonical_storage_class(e.meta.storage_class),
+        .has_id_tag = false,
+        .is_current = false,
+    };
     return resp;
   };
 
@@ -87,34 +94,30 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
         probe_null_raw_head(&dpp, bucket.get(), hl.entry);
       }
 #endif
-      Response resp = make_resp_from_entry(hl.entry);
-      resp.outcome = Outcome::Discovered;
-      resp.snapshot_flags = kSnapshotPresent;  // NOT ID_TAG_REAL, NOT IS_CURRENT
+      tiering::TransitionResponse resp = make_resp_from_entry(hl.entry);
+      resp.outcome = tiering::TransitionOutcome::kDiscovered;
       resp.error_code = 0;
       resp.message = "non-current null version; head not verified; TRANSITION unsupported";
       return make_result(std::move(resp));
     }
     case HeadLookupStatus::EntryGone: {
-      Response resp;
-      resp.outcome = Outcome::NotFound;
+      tiering::TransitionResponse resp;
+      resp.outcome = tiering::TransitionOutcome::kNotFound;
       resp.error_code = -ENOENT;
       resp.job_id = req.job_id;
       resp.message = "object or version not found";
       return make_result(std::move(resp));
     }
     case HeadLookupStatus::HeadMissing: {
-      Response resp = make_resp_from_entry(hl.entry);
-      resp.outcome = Outcome::Unknown;
+      tiering::TransitionResponse resp = make_resp_from_entry(hl.entry);
+      resp.outcome = tiering::TransitionOutcome::kUnknown;
       resp.error_code = -ENOENT;
-      resp.snapshot_flags = kSnapshotPresent;
-      if (hl.entry.is_current()) {
-        resp.snapshot_flags |= kSnapshotIsCurrent;
-      }
+      resp.snapshot->is_current = hl.entry.is_current();
       resp.message = "head not found while index entry exists; revalidate";
       return make_result(std::move(resp));
     }
     case HeadLookupStatus::ReadError: {
-      Response resp;
+      tiering::TransitionResponse resp;
       resp.outcome = map_errno(hl.error);
       resp.error_code = hl.error;
       resp.job_id = req.job_id;
@@ -122,7 +125,7 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
       return make_result(std::move(resp));
     }
     case HeadLookupStatus::RelistError: {
-      Response resp;
+      tiering::TransitionResponse resp;
       resp.outcome = map_errno(hl.error);
       resp.error_code = hl.error;
       resp.job_id = req.job_id;
@@ -133,15 +136,10 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
       uint64_t head_mtime_ns = to_ns(hl.obj->get_mtime());
       uint64_t index_mtime_ns = to_ns(hl.entry.meta.mtime);
 
-      Response resp = make_resp_from_entry(hl.entry);
-      resp.outcome = Outcome::Discovered;
-      resp.snapshot_flags = kSnapshotPresent;
-      if (head_id_tag_real(*hl.obj) && head_mtime_ns == index_mtime_ns) {
-        resp.snapshot_flags |= kSnapshotIdTagReal;
-      }
-      if (hl.entry.is_current()) {
-        resp.snapshot_flags |= kSnapshotIsCurrent;
-      }
+      tiering::TransitionResponse resp = make_resp_from_entry(hl.entry);
+      resp.outcome = tiering::TransitionOutcome::kDiscovered;
+      resp.snapshot->has_id_tag = head_id_tag_real(*hl.obj) && head_mtime_ns == index_mtime_ns;
+      resp.snapshot->is_current = hl.entry.is_current();
       resp.error_code = 0;
       if (head_mtime_ns != index_mtime_ns) {
         resp.message = "head generation differs from index entry";
@@ -152,8 +150,8 @@ DiscoverResult execute_discover(SalContext* ctx, const Request& req, int worker_
     }
   }
 
-  Response resp;
-  resp.outcome = Outcome::InternalError;
+  tiering::TransitionResponse resp;
+  resp.outcome = tiering::TransitionOutcome::kInternalError;
   resp.error_code = -EIO;
   resp.job_id = req.job_id;
   resp.message = "unknown head lookup status";

@@ -10,16 +10,20 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -33,11 +37,12 @@
 #include "json_line.h"
 #include "log_sink.h"
 #include "metrics.h"
-#include "protocol.h"
 #include "sal_backend.h"
 #include "signals.h"
 #include "socket_io.h"
 #include "stop_signal.h"
+#include "tiering/transition.h"
+#include "tiering/transition_protocol.h"
 
 namespace rgw::tier::transition {
 
@@ -47,17 +52,47 @@ constexpr auto kShutdownCleanupBudget = std::chrono::seconds(10);
 constexpr auto kForcedLogFlush = std::chrono::milliseconds(200);
 constexpr auto kCleanLogFlush = std::chrono::seconds(2);
 
+bool send_encoded_response(int fd, const tiering::TransitionResponse& resp, int timeout_ms,
+                           size_t worker_id, bool* encode_failed = nullptr) {
+  auto frame = tiering::encode_transition_response(resp);
+  if (!frame) {
+    if (encode_failed != nullptr) {
+      *encode_failed = true;
+    }
+    std::cerr << "rgw-tier-transitiond[w" << worker_id
+              << "]: response encode failed: " << frame.error().message << std::endl;
+    tiering::TransitionResponse fallback{
+        .outcome = tiering::TransitionOutcome::kInternalError,
+        .error_code = -EIO,
+        .snapshot = std::nullopt,
+        .duration_us = resp.duration_us,
+        .job_id = resp.job_id,
+        .message = "response encode failed",
+    };
+    frame = tiering::encode_transition_response(fallback);
+    if (!frame) {
+      fallback.job_id.clear();
+      frame = tiering::encode_transition_response(fallback);
+    }
+    if (!frame) {
+      return false;
+    }
+  }
+  const auto write_deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  return write_all(fd, reinterpret_cast<const uint8_t*>(frame->data()), frame->size(),
+                   write_deadline) >= 0;
+}
+
 void reject_shutdown(int client_fd, Metrics& metrics) {
   metrics.shutting_down_replies.fetch_add(1, std::memory_order_relaxed);
-  Response resp;
-  resp.outcome = Outcome::ShuttingDown;
+  tiering::TransitionResponse resp;
+  resp.outcome = tiering::TransitionOutcome::kShuttingDown;
   resp.error_code = -ESHUTDOWN;
   resp.job_id = "";
   resp.message = "daemon is shutting down";
-  try {
-    auto frame = encode_response(resp);
-    send(client_fd, frame.data(), frame.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  } catch (...) {
+  if (auto frame = tiering::encode_transition_response(resp)) {
+    send(client_fd, frame->data(), frame->size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   }
 }
 
@@ -70,8 +105,8 @@ void handle_connection(int fd, size_t worker_id, SalContext& sal_ctx, const Conf
       std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg.request_read_timeout_ms);
 
   // Read 12-byte header
-  uint8_t hdr_buf[kHeaderLen];
-  ssize_t n = read_exact(fd, hdr_buf, kHeaderLen, read_deadline);
+  std::array<uint8_t, tiering::kTransitionHeaderSize> hdr_buf{};
+  ssize_t n = read_exact(fd, hdr_buf.data(), hdr_buf.size(), read_deadline);
   if (n == -ETIMEDOUT) {
     metrics.requests_timed_out.fetch_add(1, std::memory_order_relaxed);
     return;
@@ -81,31 +116,25 @@ void handle_connection(int fd, size_t worker_id, SalContext& sal_ctx, const Conf
     return;
   }
 
-  Header hdr;
-  DecodeError hdr_err = decode_header(hdr_buf, kHeaderLen, &hdr);
-  if (hdr_err != DecodeError::Ok ||
-      (hdr.msg_type != kMsgTypeDiscover && hdr.msg_type != kMsgTypeTransition) ||
-      hdr.payload_len > kMaxRequestPayload) {
+  const auto hdr = tiering::decode_transition_header(std::as_bytes(std::span{hdr_buf}));
+  if (!hdr || (hdr->msg_type != tiering::kTransitionMsgDiscover &&
+               hdr->msg_type != tiering::kTransitionMsgTransition)) {
     metrics.requests_invalid.fetch_add(1, std::memory_order_relaxed);
-    Response err_resp;
-    err_resp.outcome = Outcome::InvalidRequest;
+    const std::string reason = hdr ? "invalid request message type" : hdr.error().message;
+    tiering::TransitionResponse err_resp;
+    err_resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     err_resp.error_code = -EINVAL;
     err_resp.job_id = "";
-    err_resp.message = "header validation failed: " + std::string(decode_error_to_string(hdr_err));
-    try {
-      auto frame = encode_response(err_resp);
-      auto write_deadline = std::chrono::steady_clock::now() +
-                            std::chrono::milliseconds(cfg.response_write_timeout_ms);
-      write_all(fd, frame.data(), frame.size(), write_deadline);
-    } catch (...) {
-    }
+    err_resp.message = "header validation failed: " + reason;
+    (void)send_encoded_response(fd, err_resp, cfg.response_write_timeout_ms, worker_id);
     return;
   }
 
   // Read request payload with the SAME read_deadline
-  std::vector<uint8_t> frame_buf(kHeaderLen + hdr.payload_len);
-  std::memcpy(frame_buf.data(), hdr_buf, kHeaderLen);
-  n = read_exact(fd, frame_buf.data() + kHeaderLen, hdr.payload_len, read_deadline);
+  std::vector<uint8_t> frame_buf(tiering::kTransitionHeaderSize + hdr->payload_len);
+  std::memcpy(frame_buf.data(), hdr_buf.data(), tiering::kTransitionHeaderSize);
+  n = read_exact(fd, frame_buf.data() + tiering::kTransitionHeaderSize, hdr->payload_len,
+                 read_deadline);
   if (n == -ETIMEDOUT) {
     metrics.requests_timed_out.fetch_add(1, std::memory_order_relaxed);
     return;
@@ -115,34 +144,27 @@ void handle_connection(int fd, size_t worker_id, SalContext& sal_ctx, const Conf
     return;
   }
 
-  Op op;
-  Request req;
-  std::string decode_err;
-  DecodeError dec_err = decode_request(frame_buf.data(), frame_buf.size(), &op, &req, &decode_err);
-  if (dec_err != DecodeError::Ok) {
+  const auto decoded = tiering::decode_transition_request(std::as_bytes(std::span{frame_buf}));
+  if (!decoded) {
     metrics.requests_invalid.fetch_add(1, std::memory_order_relaxed);
-    Response err_resp;
-    err_resp.outcome = Outcome::InvalidRequest;
+    tiering::TransitionResponse err_resp;
+    err_resp.outcome = tiering::TransitionOutcome::kInvalidRequest;
     err_resp.error_code = -EINVAL;
-    err_resp.job_id = req.job_id;
-    err_resp.message = "request decode failed: " + decode_err;
-    try {
-      auto frame = encode_response(err_resp);
-      auto write_deadline = std::chrono::steady_clock::now() +
-                            std::chrono::milliseconds(cfg.response_write_timeout_ms);
-      write_all(fd, frame.data(), frame.size(), write_deadline);
-    } catch (...) {
-    }
+    err_resp.job_id = "";
+    err_resp.message = "request decode failed: " + decoded.error().message;
+    (void)send_encoded_response(fd, err_resp, cfg.response_write_timeout_ms, worker_id);
     return;
   }
 
-  Response resp;
+  const tiering::TransitionOp op = decoded->op;
+  const tiering::TransitionRequest& req = decoded->request;
+  tiering::TransitionResponse resp;
   std::string decision;
   LookupTrace trace;
   TransitionPhases phases;
   uint64_t discover_duration_us = 0;
   try {
-    if (op == Op::Discover) {
+    if (op == tiering::TransitionOp::kDiscover) {
       const auto d0 = std::chrono::steady_clock::now();
       auto dres = execute_discover(&sal_ctx, req, static_cast<int>(worker_id));
       resp = std::move(dres.response);
@@ -150,7 +172,8 @@ void handle_connection(int fd, size_t worker_id, SalContext& sal_ctx, const Conf
       discover_duration_us = std::chrono::duration_cast<std::chrono::microseconds>(
                                  std::chrono::steady_clock::now() - d0)
                                  .count();
-      record_outcome(metrics, Op::Discover, resp.outcome, resp.size, resp.duration_us);
+      record_outcome(metrics, tiering::TransitionOp::kDiscover, resp.outcome,
+                     resp.snapshot ? resp.snapshot->size : 0, resp.duration_us);
       record_lookup(metrics, trace);
     } else {
       auto tres = execute_transition(&sal_ctx, req, static_cast<int>(worker_id), inflight, stop);
@@ -158,57 +181,54 @@ void handle_connection(int fd, size_t worker_id, SalContext& sal_ctx, const Conf
       decision = std::string(tres.decision);
       trace = tres.trace;
       phases = tres.phases;
-      record_outcome(metrics, Op::Transition, resp.outcome, resp.size, resp.duration_us);
+      record_outcome(metrics, tiering::TransitionOp::kTransition, resp.outcome,
+                     resp.snapshot ? resp.snapshot->size : 0, resp.duration_us);
       record_lookup(metrics, trace);
       record_transition_phases(metrics, phases);
     }
   } catch (const std::exception& e) {
     std::cerr << "rgw-tier-transitiond[w" << worker_id << "]: unhandled exception: " << e.what()
               << std::endl;
-    resp.outcome = Outcome::InternalError;
+    resp.outcome = tiering::TransitionOutcome::kInternalError;
     resp.error_code = -EIO;
+    resp.snapshot.reset();
     resp.job_id = req.job_id;
     resp.message = std::string("internal exception: ") + e.what();
     decision = "internal_exception";
-    record_outcome(metrics, op, Outcome::InternalError, 0, 0);
+    record_outcome(metrics, op, tiering::TransitionOutcome::kInternalError, 0, 0);
   } catch (...) {
     std::cerr << "rgw-tier-transitiond[w" << worker_id << "]: unhandled non-standard exception"
               << std::endl;
-    resp.outcome = Outcome::InternalError;
+    resp.outcome = tiering::TransitionOutcome::kInternalError;
     resp.error_code = -EIO;
+    resp.snapshot.reset();
     resp.job_id = req.job_id;
     resp.message = "unknown internal exception";
     decision = "internal_exception";
-    record_outcome(metrics, op, Outcome::InternalError, 0, 0);
+    record_outcome(metrics, op, tiering::TransitionOutcome::kInternalError, 0, 0);
   }
 
   // Response write deadline starts immediately before writing the response frame
-  try {
-    auto out_frame = encode_response(resp);
-    auto write_deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg.response_write_timeout_ms);
-    ssize_t written = write_all(fd, out_frame.data(), out_frame.size(), write_deadline);
-    if (written < 0) {
-      metrics.response_write_failures.fetch_add(1, std::memory_order_relaxed);
-    }
-  } catch (const std::exception& e) {
-    std::cerr << "rgw-tier-transitiond[w" << worker_id << "]: response encode failed: " << e.what()
-              << std::endl;
+  bool encode_failed = false;
+  const bool written =
+      send_encoded_response(fd, resp, cfg.response_write_timeout_ms, worker_id, &encode_failed);
+  if (encode_failed || !written) {
     metrics.response_write_failures.fetch_add(1, std::memory_order_relaxed);
   }
 
   // Single-line JSON log for TRANSITION operation:
   // Log emission occurs AFTER response transmission so logging delays never delay client responses.
-  if (op == Op::Transition) {
+  if (op == tiering::TransitionOp::kTransition) {
     try {
       std::string log_line = format_transition_log_json(
-          resp.job_id, resp.outcome, resp.error_code, resp.duration_us, resp.size,
-          req.target_storage_class, resp.storage_class, decision, trace, phases);
+          resp.job_id, resp.outcome, resp.error_code, resp.duration_us,
+          resp.snapshot ? resp.snapshot->size : 0, req.target_storage_class,
+          resp.snapshot ? resp.snapshot->storage_class : "", decision, trace, phases);
       (void)log_sink.try_emit(log_line);
     } catch (...) {
       log_sink.note_external_drop();
     }
-  } else if (op == Op::Discover && cfg.log_discover) {
+  } else if (op == tiering::TransitionOp::kDiscover && cfg.log_discover) {
     try {
       std::string log_line = format_discover_log_json(resp.job_id, resp.outcome, resp.error_code,
                                                       discover_duration_us, trace);
@@ -369,15 +389,13 @@ int main(int argc, char** argv) {
           client.release();
         } else {
           metrics.overloaded.fetch_add(1, std::memory_order_relaxed);
-          Response ovl;
-          ovl.outcome = Outcome::Overloaded;
+          tiering::TransitionResponse ovl;
+          ovl.outcome = tiering::TransitionOutcome::kOverloaded;
           ovl.error_code = -EBUSY;
           ovl.job_id = "";
           ovl.message = "daemon accept queue full";
-          try {
-            auto frame = encode_response(ovl);
-            send(client_fd, frame.data(), frame.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-          } catch (...) {
+          if (auto frame = tiering::encode_transition_response(ovl)) {
+            send(client_fd, frame->data(), frame->size(), MSG_DONTWAIT | MSG_NOSIGNAL);
           }
         }
       }
