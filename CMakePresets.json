@@ -30,7 +30,7 @@
     { "name": "tsan", "configurePreset": "tsan" }
   ],
   "testPresets": [
-    { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8, "timeout": 60 } },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan" },
