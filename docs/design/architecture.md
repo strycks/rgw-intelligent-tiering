@@ -98,6 +98,10 @@ Components meet only at the interfaces in `core/include/tiering/`:
 | `clock.h` | Wall clock, steady clock and sleep |
 | `store.h` | One interface per pool, used by both ingress and agent |
 | `transition.h` | Requests to `transitiond` |
+| `strict_json.h` | Configuration files, where every mistake is an error |
 
-Tests replace them with fakes, so races, crashes and timeouts can be produced on purpose and without
-a cluster.
+A store instance belongs to one thread. `main` opens one set per worker from a single cluster
+connection and passes the instances down, so no component knows how a store is made.
+
+Tests replace stores, clock and client with fakes, so races, crashes and timeouts can be produced
+on purpose and without a cluster.
