@@ -18,7 +18,7 @@
 #include "tiering/go_json.h"
 
 namespace tiering::agent {
-namespace {
+
 std::string timestamp(WallTime now) {
   auto sec = std::chrono::floor<std::chrono::seconds>(now);
   auto text = std::format("{:%Y-%m-%dT%H:%M:%S}", sec);
@@ -30,6 +30,7 @@ std::string timestamp(WallTime now) {
   }
   return text + "Z";
 }
+namespace {
 template <class T>
 GoJson nullable(const std::optional<T>& value) {
   return value ? GoJson(*value) : GoJson(nullptr);

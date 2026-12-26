@@ -14,6 +14,7 @@
 #include "tiering/error.h"
 
 namespace tiering::agent {
+std::string timestamp(WallTime now);
 struct MetricsSnapshot {
   std::string ts;
   std::int64_t queue_len = 0;

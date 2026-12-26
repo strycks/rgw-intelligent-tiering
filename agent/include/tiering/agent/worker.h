@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "tiering/agent/config.h"
+#include "tiering/agent/control_cache.h"
+#include "tiering/agent/countersum.h"
+#include "tiering/agent/dispatch.h"
+#include "tiering/agent/job.h"
+#include "tiering/agent/metrics.h"
+#include "tiering/agent/pending_cache.h"
+#include "tiering/clock.h"
+#include "tiering/error.h"
+#include "tiering/store.h"
+#include "tiering/tiering_state.h"
+#include "tiering/transition.h"
+
+namespace tiering::agent {
+struct WorkerShared {
+  const Config& config;
+  std::int64_t day_seconds;
+  std::vector<std::uint32_t> ingress_ids;
+  Clock& clock;
+  TransitionClient& client;
+  Metrics& metrics;
+  InflightSet& inflight;
+  ControlCache& controls;
+  PendingCache& pending;
+  Breaker& breaker;
+  Holdoff& holdoff;
+  // Worker and lane threads may call both callbacks concurrently.
+  std::function<void(const JobLog&)> emit;
+  std::function<void(const DiagLog&)> diagnostic{};
+};
+
+struct WorkerResources {
+  std::unique_ptr<StateStore> state;
+  std::unique_ptr<CounterStore> counters;
+  std::unique_ptr<ScheduleStore> schedule;
+  std::unique_ptr<ControlStore> control;
+  std::function<std::uint64_t()> random;
+};
+
+struct WorkerHooks {
+  std::function<void()> after_commit{};
+  std::function<void(const std::string&)> after_counters{};
+};
+
+class Worker {
+ public:
+  Worker(WorkerShared& shared, WorkerResources resources, WorkerHooks hooks = {})
+      : shared_(shared), stores_(std::move(resources)), hooks_(std::move(hooks)) {}
+  JobLog process(InflightSet::Reservation job, const std::stop_token& stop = {});
+
+ private:
+  enum class ResultCode { Committed, Deferred, Conflict, Dropped };
+  struct Task {
+    explicit Task(InflightSet::Reservation reservation, SteadyTime start_time);
+    InflightSet::Reservation held;
+    const Job& job() const { return held.job(); }
+    SteadyTime start;
+    JobLog log;
+    std::string oid;
+    std::string bucket_name;
+    std::string raw;
+    TieringState state;
+    std::int64_t total = 0;
+    bool delete_error = false;
+    bool invalidate = false;
+    std::optional<std::uint64_t> lease;
+    ResultCode drop(std::string reason);
+  };
+  ResultCode evaluate(Task& t, const std::stop_token& stop);
+  ResultCode discover(Task& t, const Snapshot& snap, const std::stop_token& stop);
+  ResultCode score(Task& t, const ObjectSnapshot& object);
+  ResultCode mark_deleted(Task& t);
+  ResultCode tombstone(Task& t);
+  ResultCode collect(Task& t, const Snapshot& snap);
+  ResultCode gc_wait(Task& t);
+  ResultCode conflict(Task& t);
+  ResultCode schedule(Task& t, std::int64_t next = -1, bool hint = false);
+  bool insert(Task& t, std::int64_t day);
+  void remove_closed(Task& t);
+  enum class Cas { Applied, Conflict, Dropped };
+  Cas cas(Task& t, const TieringState* desired);
+  ResultCode save(Task& t, const TieringState& next);
+  std::string reason(std::string step, const Error& error);
+  std::int64_t day(WallTime now) const;
+  static std::uint64_t millis(WallTime now);
+  static bool accepts(const TransitionRequest& request, const TransitionResponse& response);
+  JobLog finish(Task& t, ResultCode code);
+  WorkerShared& shared_;
+  WorkerResources stores_;
+  WorkerHooks hooks_;
+};
+}  // namespace tiering::agent
