@@ -209,6 +209,7 @@ TEST(Dispatch, SharesGuardsAcrossThreads) {
   Limiter limiter(10, clock);
   Breaker b(2, policy(), clock, metrics);
   std::vector<std::jthread> threads;
+  threads.reserve(8);
   for (int i = 0; i < 8; ++i) {
     threads.emplace_back([&] {
       for (int n = 0; n < 100; ++n) {
