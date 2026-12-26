@@ -273,6 +273,22 @@ class Counter final : public Values<CounterStore, FakePool::Counter> {
  public:
   using Values::Values;
   using Fields = std::map<std::string, std::string>;
+  std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
+    std::vector<ReadResult> results;
+    results.reserve(oids.size());
+    const std::string name(key);
+    for (const auto& oid : oids) {
+      auto fields = read(oid, {&name, 1});
+      if (!fields) {
+        results.emplace_back(std::unexpected(fields.error()));
+      } else if (fields->empty()) {
+        results.emplace_back(std::nullopt);
+      } else {
+        results.emplace_back(std::move(fields->begin()->second));
+      }
+    }
+    return results;
+  }
   Result<Fields> read(View oid, std::span<const std::string> keys) override {
     if (oid.contains('\0')) {
       return fail(ErrorKind::kPermanent, "NUL in object name");

@@ -98,6 +98,12 @@ class ScheduleStore : public ObjectLister {
 
 class CounterStore : public ObjectLister {
  public:
+  using ReadResult = Result<std::optional<std::string>>;
+  // One independent read per object, returned in input order. Missing objects and keys
+  // both give nullopt. All operations complete before return, even on partial failure.
+  virtual std::vector<ReadResult> read_each(std::span<const std::string> oids,
+                                            std::string_view key) = 0;
+
   // Returns only the keys that exist. Values are unparsed, so that a caller can compare against
   // exactly the bytes it saw, even if they are not a valid counter.
   virtual Result<std::map<std::string, std::string>> read(std::string_view oid,

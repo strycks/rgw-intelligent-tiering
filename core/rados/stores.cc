@@ -236,9 +236,67 @@ class State final : public Values<StateStore> {
   }
 };
 
+// librados writes into the slot until completion. Drain even on exceptional exit.
+struct CounterRead {
+  Buffers values;
+  int status = 0;
+  librados::ObjectReadOperation op;
+  struct Release {
+    void operator()(librados::AioCompletion* completion) const { completion->release(); }
+  };
+  std::unique_ptr<librados::AioCompletion, Release> completion;
+  int submitted = -EINVAL;
+
+  CounterRead() = default;
+  CounterRead(const CounterRead&) = delete;
+  CounterRead& operator=(const CounterRead&) = delete;
+  CounterRead(CounterRead&&) = delete;
+  CounterRead& operator=(CounterRead&&) = delete;
+  ~CounterRead() { wait(); }
+
+  void wait() {
+    if (submitted == 0 && completion) {
+      completion->wait_for_complete();
+      submitted = completion->get_return_value();
+      completion.reset();
+    }
+  }
+
+  CounterStore::ReadResult finish(const std::string& oid) {
+    wait();
+    const int code = submitted < 0 ? -submitted : -status;
+    if (code > 0 && code != ENOENT) {
+      return fail(read_error_kind(code), "read " + oid, code);
+    }
+    if (code == ENOENT || values.empty()) {
+      return std::nullopt;
+    }
+    return values.begin()->second.to_str();
+  }
+};
+
 class Counter final : public Values<CounterStore> {
  public:
   using Values::Values;
+  std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
+    std::vector<CounterRead> slots(oids.size());
+    const std::set<std::string> keys{std::string(key)};
+    for (std::size_t i = 0; i < oids.size(); ++i) {
+      if (oids[i].contains('\0')) {
+        continue;
+      }
+      auto& slot = slots[i];
+      slot.op.omap_get_vals_by_keys(keys, &slot.values, &slot.status);
+      slot.completion.reset(librados::Rados::aio_create_completion());
+      slot.submitted = ctx_.io.aio_operate(oids[i], slot.completion.get(), &slot.op, 0, nullptr);
+    }
+    std::vector<ReadResult> results;
+    results.reserve(oids.size());
+    for (std::size_t i = 0; i < oids.size(); ++i) {
+      results.push_back(slots[i].finish(oids[i]));
+    }
+    return results;
+  }
   Result<Fields> read(View oid, std::span<const std::string> keys) override {
     if (oid.contains('\0')) {
       return fail(ErrorKind::kPermanent, "NUL in object name");

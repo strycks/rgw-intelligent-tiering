@@ -13,6 +13,7 @@
 #endif
 
 #include <array>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <optional>
@@ -464,6 +465,49 @@ TEST_P(Stores, PreservesMalformedCounterBytesAndRejectsMalformedRecords) {
   seed(FakePool::Mode, std::string(kModeOid), std::string(kModeKeyDaySeconds), "00");
   expect_error(mode->read_day_seconds(), ErrorKind::kInvalid);
 }
+
+TEST_P(Stores, ReadsEachCounterInInputOrder) {
+  EXPECT_TRUE(counter->read_each({}, "key").empty());
+  std::vector<std::string> names;
+  for (int i = 0; i < 80; ++i) {
+    auto& oid = names.emplace_back("counter" + std::to_string(i));
+    if (i % 4 != 0) {
+      seed(FakePool::Counter, oid, i % 4 == 1 ? "other" : "key", i % 4 == 2 ? "" : oid);
+    }
+  }
+  names[4] = std::string(1, '\0');
+  auto results = counter->read_each(names, "key");
+  ASSERT_EQ(results.size(), names.size());
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (i == 4) {
+      expect_error(results[i], ErrorKind::kPermanent);
+    } else if (i % 4 < 2) {
+      expect_value(results[i], std::nullopt);
+    } else {
+      expect_value(results[i], i % 4 == 2 ? "" : names[i]);
+    }
+  }
+}
+
+#ifndef TIERING_RADOS_TEST
+TEST(FakeCounters, ContinuesAfterFailedRead) {
+  FakePools pools;
+  auto store = pools.counter();
+  store->faults.set_hook(FakeOp::Read, [](std::size_t, const FakeCall& call) -> Result<FakeAction> {
+    if (call.oid == "bad") {
+      return fail(ErrorKind::kTransient, "unavailable");
+    }
+    return FakeAction::Proceed;
+  });
+  pools.set(FakePool::Counter, "last", "key", "9");
+  auto results = store->read_each(std::array<std::string, 3>{"missing", "bad", "last"}, "key");
+  ASSERT_EQ(results.size(), 3U);
+  expect_value(results[0], std::nullopt);
+  expect_error(results[1], ErrorKind::kTransient);
+  expect_value(results[2], "9");
+  EXPECT_EQ(store->faults.calls(FakeOp::Read), 3U);
+}
+#endif
 
 TEST_P(Stores, EmptyCounterIsPresentAndCanBeReset) {
   using Update = CounterStore::Update;
