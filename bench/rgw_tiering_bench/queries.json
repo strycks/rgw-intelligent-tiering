@@ -70,22 +70,22 @@
   },
   {
     "id": "rgw_get_lat",
-    "expr": "rate(ceph_rgw_get_initial_lat_sum[1m]) / rate(ceph_rgw_get_initial_lat_count[1m])",
+    "expr": "rate(ceph_rgw_op_get_obj_lat_sum[1m]) / rate(ceph_rgw_op_get_obj_lat_count[1m])",
     "unit": "s",
     "description": "RGW GET initial latency",
     "metrics": [
-      "ceph_rgw_get_initial_lat_count",
-      "ceph_rgw_get_initial_lat_sum"
+      "ceph_rgw_op_get_obj_lat_count",
+      "ceph_rgw_op_get_obj_lat_sum"
     ]
   },
   {
     "id": "rgw_put_lat",
-    "expr": "rate(ceph_rgw_put_initial_lat_sum[1m]) / rate(ceph_rgw_put_initial_lat_count[1m])",
+    "expr": "rate(ceph_rgw_op_put_obj_lat_sum[1m]) / rate(ceph_rgw_op_put_obj_lat_count[1m])",
     "unit": "s",
     "description": "RGW PUT initial latency",
     "metrics": [
-      "ceph_rgw_put_initial_lat_count",
-      "ceph_rgw_put_initial_lat_sum"
+      "ceph_rgw_op_put_obj_lat_count",
+      "ceph_rgw_op_put_obj_lat_sum"
     ]
   },
   {

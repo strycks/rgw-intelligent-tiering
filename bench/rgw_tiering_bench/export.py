@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import importlib.resources
-import json
 import os
 import stat
 import sys
@@ -37,6 +35,7 @@ from .format_util import (
     write_csv_row,
 )
 from .logparse import parse_reader
+from .prom import load_queries
 
 _SETTLE_SUMMARY_HEADER = [
     "run_id",
@@ -111,34 +110,7 @@ class ListingEntry:
     classes: dict[str, int]
 
 
-@dataclass(slots=True)
-class PromQuery:
-    id: str
-    expr: str
-    unit: str
-    description: str
-    metrics: list[str]
-
-
 CalcTsFn = Callable[[int], tuple[str, str]]
-
-
-def load_queries() -> list[PromQuery]:
-    """Load the embedded Prometheus query registry."""
-    raw = importlib.resources.files("rgw_tiering_bench").joinpath("queries.json").read_bytes()
-    data = json.loads(raw.decode("utf-8"))
-    queries: list[PromQuery] = []
-    for item in data:
-        queries.append(
-            PromQuery(
-                id=str(item["id"]),
-                expr=str(item["expr"]),
-                unit=str(item["unit"]),
-                description=str(item["description"]),
-                metrics=[str(m) for m in item.get("metrics", [])],
-            )
-        )
-    return queries
 
 
 def flatten_map(prefix: str, mapping: dict[str, Any], dest: dict[str, str]) -> None:
