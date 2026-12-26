@@ -7,12 +7,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "tiering/algo/aggregate.h"
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/config.h"
+#include "tiering/algo/cost.h"
+#include "tiering/algo/viterbi.h"
 #include "tiering/ewma.h"
 #include "tiering/policy.h"
 
@@ -130,5 +133,52 @@ TEST(Fast, OrdersCandidatesByFeasibilityCostAndConservatism) {
   prefer(candidate(.9, {}, 10, 1), candidate(.1, {}, 20, 1));
 }
 
+TEST(Fast, CandidateCostsRespectOptimalWindowBounds) {
+  auto model = load_cost_model(TIERING_ALGO_EXAMPLE_DIR "/cost.aws-us-east-1.json");
+  ASSERT_TRUE(model);
+  std::mt19937 rng(2026);
+  const std::array grid{.2, .5, 1., 2.};
+  for (int trial = 0; trial < 100; ++trial) {
+    SCOPED_TRACE(trial);
+    Dataset data;
+    auto& obj = data.objects.emplace_back();
+    obj.size = 1048576;
+    obj.end_day = 8 + static_cast<int>(rng() % 8);
+    for (int day = 0; day < obj.end_day; ++day) {
+      if (day == 0 || rng() % 5 < 2) {
+        obj.accesses.push_back({day, static_cast<std::uint32_t>(1 + rng() % 10)});
+      }
+    }
+    const auto alpha = std::uniform_real_distribution<>(.1, .7)(rng);
+    const auto warmup = static_cast<int>(rng() % 4);
+    Windows windows{0, warmup, warmup + (obj.end_day - warmup) / 2, obj.end_day};
+    std::vector<std::string> tiers{"STANDARD", "COLD"};
+    if (trial % 2 == 1) {
+      tiers.push_back("GLACIER");
+    }
+    const auto train = solve_dataset(data, *model, tiers, warmup, windows.split, 0);
+    const auto test = solve_dataset(data, *model, tiers, windows.split, windows.end, 0);
+    auto check = [&](const std::vector<std::size_t>& indices) {
+      std::vector<double> theta;
+      theta.reserve(indices.size());
+      for (auto index : indices) {
+        theta.push_back(grid[index]);
+      }
+      auto exact = evaluate(data, *model, tiers, 0, alpha, theta, 0, windows);
+      ASSERT_TRUE(exact);
+      EXPECT_LE(train.total_cost, exact->train.total + 1e-9);
+      EXPECT_LE(test.total_cost, exact->test.total + 1e-9);
+    };
+    for (std::size_t i = 0; i < grid.size(); ++i) {
+      if (tiers.size() == 2) {
+        check({i});
+      } else {
+        for (std::size_t j = 0; j < i; ++j) {
+          check({i, j});
+        }
+      }
+    }
+  }
+}
 }  // namespace
 }  // namespace tiering::algo::fast

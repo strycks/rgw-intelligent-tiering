@@ -4,12 +4,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "tiering/algo/aggregate.h"
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/config.h"
+#include "tiering/algo/cost.h"
+#include "tiering/error.h"
 
 namespace tiering::algo::fast {
 
@@ -53,4 +56,11 @@ struct Replay {
 };
 Replay replay_object_alpha(const Object& object, double alpha, Windows windows,
                            std::int64_t minimum);
+
+struct Evaluation {
+  WindowMetrics train, test;
+};
+Result<Evaluation> evaluate(const Dataset& data, const CostModel& model,
+                            std::span<const std::string> tiers, std::size_t initial, double alpha,
+                            std::span<const double> theta, std::int64_t minimum, Windows windows);
 }  // namespace tiering::algo::fast
