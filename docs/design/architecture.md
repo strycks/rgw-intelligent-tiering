@@ -84,7 +84,9 @@ plain failure, and the caller reads the value back before it continues.
 the start, and RGW checks it in the final index and head update. If a new upload changed the tag,
 RGW discards the moved copy and the result is `STALE`. ETag and mtime cannot replace this check,
 because two different uploads can have the same values. This needs Ceph 21.2.1 or later; earlier
-versions report success when the final write loses the race.
+versions report success when the final write loses the race. Current releases also skip the check
+for objects with a version ID; see the
+[known issue](../../transitiond/README.md#known-issue-in-ceph).
 
 ## Interfaces
 
