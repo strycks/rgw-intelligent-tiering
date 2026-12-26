@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TextIO
 
-from .config import EXIT_USAGE
+from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, ConfigError, load_config
+from .phases import Recorder
 
 USAGE = """\
 Usage: rgw-tiering-bench <subcommand> [flags]
@@ -26,7 +29,49 @@ Subcommands:
 
 Handler = Callable[[list[str], TextIO, TextIO], int]
 
-_HANDLERS: dict[str, Handler] = {}
+
+class _ArgParser(argparse.ArgumentParser):
+    def __init__(self, err: TextIO, prog: str) -> None:
+        super().__init__(prog=prog, add_help=False)
+        self._err = err
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise ValueError(message)
+
+
+def _run_mark(args: list[str], _out: TextIO, err: TextIO) -> int:
+    parser = _ArgParser(err, "rgw-tiering-bench mark")
+    parser.add_argument("--config", default="bench.json")
+    parser.add_argument("--run", dest="run_id", default="")
+    parser.add_argument("--name", default="")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    if not ns.run_id:
+        err.write("--run <RUN_ID> is required\n")
+        return EXIT_USAGE
+    if not ns.name:
+        err.write("--name <text> is required\n")
+        return EXIT_USAGE
+    try:
+        cfg = load_config(ns.config)
+    except ConfigError as exc:
+        err.write(f"config error: {exc}\n")
+        return EXIT_USAGE
+    try:
+        rec = Recorder(Path(cfg.evidence_root) / ns.run_id)
+        rec.mark(ns.name)
+    except OSError as exc:
+        err.write(f"mark error: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
+_HANDLERS: dict[str, Handler] = {
+    "mark": _run_mark,
+}
 
 
 def register_command(name: str, handler: Handler) -> None:

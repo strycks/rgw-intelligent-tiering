@@ -1,0 +1,3 @@
+{"phase":"settle","event":"start","ts":"2026-10-08T10:00:00Z"}
+{"phase":"mark","ts":"2026-10-08T10:01:00Z","name":"cluster notice"}
+{"phase":"settle","event":"end","ts":"2026-10-08T10:05:00Z","status":"SETTLED"}

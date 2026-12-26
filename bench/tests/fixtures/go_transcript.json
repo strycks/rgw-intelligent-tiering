@@ -1,0 +1,15 @@
+{
+  "seq": 1,
+  "name": "sample",
+  "argv": [
+    "echo",
+    "AWS_SECRET_ACCESS_KEY=[REDACTED]",
+    "--access-key",
+    "AKIA123"
+  ],
+  "start": "2026-12-26T16:59:58.876586529Z",
+  "end": "2026-12-26T16:59:58.87797167Z",
+  "exit_code": 0,
+  "stdout": "AWS_SECRET_ACCESS_KEY=supersecret --access-key AKIA123\n",
+  "stderr": ""
+}
