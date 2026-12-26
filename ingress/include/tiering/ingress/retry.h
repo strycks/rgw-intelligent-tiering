@@ -28,6 +28,7 @@ class RetryBudget {
   RetryBudget(Clock& clock, int max_attempts, std::chrono::nanoseconds max_elapsed,
               std::chrono::nanoseconds base_backoff, std::chrono::nanoseconds max_backoff);
 
+  SteadyTime deadline() const { return deadline_after(start_time_, max_elapsed_); }
   bool can_attempt() const;
   void record_attempt() noexcept;
   int attempts() const noexcept { return attempts_; }
