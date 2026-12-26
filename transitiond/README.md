@@ -32,3 +32,17 @@ rgw-tier-transitiond --config /absolute/path/to/config.json
 Wait for the JSON ready event on stdout before connecting. Send SIGTERM for a
 graceful shutdown. Active operations can finish during the configured grace
 period. Revalidate ambiguous results with DISCOVER before retrying.
+
+## Disposable cluster tools
+
+```sh
+tools/ceph/build-transitiond.sh rgw-tier-transitiond-testhooks rgw-tier-index-pending-tool
+```
+
+The hooks binary reads `RGW_TIER_TRANSITIOND_TEST_PAUSE_DIR`. Create
+`pretransition.arm` there to pause the next native transition. Wait for
+`pretransition.reached`, then create `pretransition.release` to resume.
+
+The pending tool issues a prepare or cancel operation on a bucket index.
+Use it only on a disposable test cluster. Pair each prepare with a cancel
+using the same bucket instance, object, version and tag.

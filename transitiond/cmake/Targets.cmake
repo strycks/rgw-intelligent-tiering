@@ -30,3 +30,14 @@ set(daemon_sources
 add_executable(rgw-tier-transitiond EXCLUDE_FROM_ALL ${daemon_sources})
 target_link_libraries(rgw-tier-transitiond PRIVATE transitiond-common)
 use_rgw(rgw-tier-transitiond)
+
+add_executable(rgw-tier-transitiond-testhooks EXCLUDE_FROM_ALL
+  ${daemon_sources} ${daemon}/test_hooks.cc)
+target_link_libraries(rgw-tier-transitiond-testhooks PRIVATE transitiond-common)
+use_rgw(rgw-tier-transitiond-testhooks)
+target_compile_definitions(rgw-tier-transitiond-testhooks PRIVATE TRANSITIOND_TEST_HOOKS=1)
+
+add_executable(rgw-tier-index-pending-tool EXCLUDE_FROM_ALL
+  ${CMAKE_CURRENT_LIST_DIR}/../tests/tools/index_pending_tool.cc ${daemon}/sal_driver.cc)
+target_link_libraries(rgw-tier-index-pending-tool PRIVATE transitiond-common)
+use_rgw(rgw-tier-index-pending-tool)
