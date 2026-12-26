@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from botocore.exceptions import ClientError
 
+from binaries import binary
 from daemon import wait_until
 
 COLD_CLASS = "COLD"
@@ -33,9 +34,18 @@ class ClusterEnv:
     s3_endpoint: str
     rgw_host: str
     rgw_port: int
-    daemon_bin: Path
-    testhooks_bin: Path
-    pending_tool_bin: Path
+
+    @property
+    def daemon_bin(self) -> Path:
+        return binary("TRANSITIOND_BIN", "transitiond", "rgw-tier-transitiond")
+
+    @property
+    def testhooks_bin(self) -> Path:
+        return binary("TRANSITIOND_TESTHOOKS_BIN", "transitiond", "rgw-tier-transitiond-testhooks")
+
+    @property
+    def pending_tool_bin(self) -> Path:
+        return binary("INDEX_PENDING_TOOL_BIN", "transitiond", "rgw-tier-index-pending-tool")
 
     @classmethod
     def discover(cls) -> "ClusterEnv":
@@ -47,26 +57,13 @@ class ClusterEnv:
         bin_dir = ceph_build / "bin"
         return cls(
             ceph_root=ceph_build,
-            ceph_conf=Path(os.environ.get("CEPH_CONF", str(ceph_build / "ceph.conf"))),
+            ceph_conf=Path(os.getenv("TIERING_TEST_CONF") or os.getenv("CEPH_CONF") or ceph_build / "ceph.conf"),
             keyring=Path(os.environ.get("CEPH_KEYRING", str(ceph_build / "keyring"))),
             bin_dir=bin_dir,
             lib_dir=ceph_build / "lib",
             s3_endpoint=endpoint,
             rgw_host=host,
             rgw_port=port,
-            daemon_bin=Path(
-                os.environ.get("TRANSITIOND_BIN", str(bin_dir / "rgw-tier-transitiond"))
-            ),
-            testhooks_bin=Path(
-                os.environ.get(
-                    "TRANSITIOND_TESTHOOKS_BIN", str(bin_dir / "rgw-tier-transitiond-testhooks")
-                )
-            ),
-            pending_tool_bin=Path(
-                os.environ.get(
-                    "INDEX_PENDING_TOOL_BIN", str(bin_dir / "rgw-tier-index-pending-tool")
-                )
-            ),
         )
 
     def _env(self) -> dict[str, str]:
@@ -85,17 +82,14 @@ class ClusterEnv:
         Once the endpoint accepts TCP connections, broken config, keyring, or binaries are
         configuration errors and raise RuntimeError instead of skipping.
         """
+        if not self.ceph_conf.is_file():
+            raise RuntimeError(f"Ceph conf not found at {self.ceph_conf}")
         try:
             with socket.create_connection((self.rgw_host, self.rgw_port), timeout=1.0):
                 pass
         except OSError as exc:
             return f"RGW endpoint {self.s3_endpoint} is not reachable ({exc})"
 
-        if not self.ceph_conf.is_file():
-            raise RuntimeError(
-                f"RGW endpoint {self.s3_endpoint} is reachable, but Ceph config is missing at "
-                f"{self.ceph_conf}"
-            )
         if not self.keyring.is_file():
             raise RuntimeError(
                 f"RGW endpoint {self.s3_endpoint} is reachable, but Ceph keyring is missing at "

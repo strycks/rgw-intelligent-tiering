@@ -14,6 +14,8 @@ import pytest
 from cluster import ClusterEnv, delete_bucket_completely
 from daemon import DaemonHandle
 
+pytest_plugins = ("pools", "services")
+
 
 @pytest.fixture(scope="session")
 def cluster() -> ClusterEnv:
@@ -28,31 +30,16 @@ def cluster() -> ClusterEnv:
 
 @pytest.fixture(scope="session")
 def daemon_bin(cluster: ClusterEnv) -> Path:
-    if not cluster.daemon_bin.is_file() or not os.access(cluster.daemon_bin, os.X_OK):
-        raise RuntimeError(
-            f"cluster {cluster.s3_endpoint} is reachable, but transition daemon binary is "
-            f"missing or not executable at {cluster.daemon_bin}"
-        )
     return cluster.daemon_bin
 
 
 @pytest.fixture(scope="session")
 def testhooks_bin(cluster: ClusterEnv) -> Path:
-    if not cluster.testhooks_bin.is_file() or not os.access(cluster.testhooks_bin, os.X_OK):
-        raise RuntimeError(
-            f"cluster {cluster.s3_endpoint} is reachable, but testhooks daemon binary is "
-            f"missing or not executable at {cluster.testhooks_bin}"
-        )
     return cluster.testhooks_bin
 
 
 @pytest.fixture(scope="session")
 def pending_tool_bin(cluster: ClusterEnv) -> Path:
-    if not cluster.pending_tool_bin.is_file() or not os.access(cluster.pending_tool_bin, os.X_OK):
-        raise RuntimeError(
-            f"cluster {cluster.s3_endpoint} is reachable, but pending index tool binary is "
-            f"missing or not executable at {cluster.pending_tool_bin}"
-        )
     return cluster.pending_tool_bin
 
 

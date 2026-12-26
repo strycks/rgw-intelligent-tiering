@@ -12,53 +12,8 @@ import time
 
 import pytest
 
-from test_agent_cli import agent_bin, base_config, check, startup_error
-from test_ingress import ingress_pools
-
-
-@pytest.fixture
-def agent_config(cluster, ingress_pools, tmp_path):
-    pools = ingress_pools
-    ids = tmp_path / "ids"
-    ids.write_text("1\n2\n")
-    config = base_config()
-    config.update(
-        ceph_conf=str(pools.conf),
-        keyring_path=str(cluster.keyring),
-        ceph_identity="client.admin",
-        base_namespace=pools.base_namespace,
-        state_pool=pools.state_pool,
-        control_pool=pools.control_pool,
-        counter_pool=pools.counter_pool,
-        schedule_pool=pools.schedule_pool,
-        ingress_ids_file=str(ids),
-        close_grace_ms=1000,
-        scheduler_tick_ms=200,
-        schedule_reap_queue_capacity=64,
-    )
-    path = tmp_path / "agent.json"
-    path.write_text(json.dumps(config))
-    return path
-
-
-def invoke(binary, path, *args, compare=False):
-    def run(program):
-        result = subprocess.run(
-            [program, *args, "--config", path], capture_output=True, text=True, timeout=30
-        )
-        assert result.returncode == 0, (result.stdout, result.stderr)
-        return result.stdout
-
-    out = run(binary)
-    if compare and (reference := os.environ.get("GO_AGENT_BIN")):
-        expected = run(reference)
-        if args[0] == "reconcile":
-            # Only the wall clock differs between consecutive hint logs.
-            stamp = r'^\{"ts":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z",'
-            assert re.sub(stamp, "{", out, flags=re.M) == re.sub(stamp, "{", expected, flags=re.M)
-        else:
-            assert out == expected
-    return [json.loads(line) for line in out.splitlines()]
+from services import base_config, invoke
+from test_agent_cli import check, startup_error
 
 
 def test_mode_and_startup_order(agent_bin, ingress_pools, agent_config):

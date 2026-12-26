@@ -2,9 +2,9 @@
 """Run the transition CLI against vstart."""
 
 import json
-import os
 import subprocess
 
+from binaries import binary
 from cluster import COLD_CLASS, assert_s3_object, md5_bytes
 
 
@@ -14,7 +14,7 @@ def test_cli_moves_discovered_object(s3, bucket_factory, daemon_factory):
     key = "cli-object"
     body = b"transition via cli"
     s3.put_object(Bucket=bucket, Key=key, Body=body)
-    cli = os.environ.get("TRANSITION_CLI_BIN", daemon.binary.with_name("rgw-tier-transition-cli"))
+    cli = binary("TRANSITION_CLI_BIN", "core", "rgw-tier-transition-cli")
 
     def invoke(*args):
         output = subprocess.check_output(

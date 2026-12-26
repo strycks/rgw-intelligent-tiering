@@ -2,8 +2,6 @@
 """Postrequest tests for a disposable vstart cluster shared with the local RGW process."""
 
 from contextlib import contextmanager
-import json
-import os
 from pathlib import Path
 import socket
 import time
@@ -14,19 +12,11 @@ from botocore.exceptions import ClientError
 import pytest
 import requests
 
-from cluster import ClusterEnv, delete_bucket_completely
+from cluster import ClusterEnv
 from daemon import wait_until
-from test_ingress import (
-    BOOTSTRAP_NUM_SHARDS,
-    IngressProc,
-    djb32,
-    encode_access_event,
-    ingress_bin,
-    ingress_pools,
-)
-
-ROOT = Path(__file__).resolve().parents[1]
-TARGET = "intelligent-tiering"
+from pools import BOOTSTRAP_NUM_SHARDS, djb32
+from sender_support import bucket, encode_access_event, installed
+from services import IngressProc
 
 
 @pytest.fixture(scope="module")
@@ -38,53 +28,10 @@ def env():
     return cluster
 
 
-@contextmanager
-def installed(env, directory, tenant=""):
-    module = Path(os.getenv("SENDER_MODULE", ROOT / "build-debug/sender/rgw_tiering_sender.so"))
-    source = (ROOT / "sender/postrequest.lua").read_text()
-    path = directory / "access.sock"
-    script = directory / "adapter.lua"
-    script.write_text(
-        source.replace(
-            '"/opt/rgw-tiering/rgw_tiering_sender.so"', json.dumps(str(module.resolve(strict=True)))
-        ).replace('"/run/rgw-tiering/access.sock"', json.dumps(str(path)))
-    )
-
-    def admin(action, *args):
-        cmd = [
-            "-c",
-            str(env.ceph_conf),
-            "-k",
-            str(env.keyring),
-            "script",
-            action,
-            "--context",
-            "postrequest",
-            *args,
-        ]
-        if tenant:
-            cmd.extend(["--tenant", tenant, "--uid", "sender"])
-        result = env._run("radosgw-admin", cmd)
-        assert result.returncode == 0, result.stderr
-        return result.stdout
-
-    def absent():
-        assert admin("get").startswith(b"no script exists for context: postrequest")
-
-    absent()
-    admin("put", "--infile", str(script))
-    try:
-        yield path
-    finally:
-        path.unlink(missing_ok=True)
-        admin("rm")
-        absent()
-
-
 # Keep the script stable across requests while RGW watches the script object.
 @pytest.fixture(scope="module")
-def adapter(env, tmp_path_factory):
-    with installed(env, tmp_path_factory.mktemp("sender")) as path:
+def adapter(env, tmp_path_factory, s3):
+    with installed(env, tmp_path_factory.mktemp("sender"), receipt_client=s3) as path:
         yield path
 
 
@@ -94,23 +41,6 @@ def receiver_path(adapter):
         yield adapter
     finally:
         adapter.unlink(missing_ok=True)
-
-
-@contextmanager
-def bucket(env, client, tenant="", tracked=True):
-    name = "events-" + uuid.uuid4().hex[:12]
-    config = {}
-    if tracked:
-        region = env.admin_json("zonegroup", "get")["api_name"]
-        config["CreateBucketConfiguration"] = {"LocationConstraint": f"{region}:{TARGET}"}
-    client.create_bucket(Bucket=name, **config)
-    try:
-        args = ["--tenant", tenant, "--uid", "sender"] if tenant else []
-        stats = env.admin_json("bucket", "stats", "--bucket", name, *args)
-        assert (stats["placement_rule"] == TARGET) == tracked
-        yield name, stats["id"]
-    finally:
-        delete_bucket_completely(client, name)
 
 
 @contextmanager

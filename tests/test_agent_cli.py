@@ -8,14 +8,7 @@ import subprocess
 
 import pytest
 
-
-@pytest.fixture(scope="session")
-def agent_bin():
-    root = Path(__file__).resolve().parents[1]
-    binary = Path(os.environ.get("AGENT_BIN", root / "build-debug/agent/rgw-tiering-agent"))
-    if not binary.is_file():
-        pytest.skip("Build rgw-tiering-agent with librados or set AGENT_BIN")
-    return binary.resolve()
+from services import base_config
 
 
 def check(binary, args, status, out="", err=""):
@@ -174,29 +167,6 @@ def test_missing_config_file(agent_bin, tmp_path, cmd):
         [*cmd.split(), *extra, "--config", path],
         2,
         startup_error(f'cannot open config file "{path}": open {path}: no such file or directory'),
-    )
-
-
-def base_config():
-    return dict(
-        ceph_conf="/dev/null",
-        keyring_path="/dev/null",
-        ceph_identity="client.test",
-        state_pool="state",
-        schedule_pool="schedule",
-        counter_pool="counter",
-        control_pool="control",
-        ingress_ids_file="/dev/null",
-        transition_socket="/socket",
-        policy={
-            "ewma_alpha": 0.5,
-            "defer_days": 1,
-            "max_eval_horizon_days": 30,
-            "tiers": [
-                {"storage_class": "STANDARD", "min_score": 1},
-                {"storage_class": "COLD", "min_score": 0},
-            ],
-        },
     )
 
 
