@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from .collect import CollectError, run_collect
 from .compare import run_compare
 from .config import (
     EXIT_CONDITION,
@@ -26,6 +27,11 @@ from .config import (
 from .export import ExportError, export_run
 from .pack import PackError, pack_run
 from .phases import Recorder
+from .preflight import (
+    PreflightError,
+    generate_run_id,
+    run_preflight_command_error_wrap,
+)
 from .runner import Runner
 from .wait import DefaultListingSampler, WaitConditionError, WaitRuntimeError, run_wait
 from .warp import Boto3S3Lister, WarpError, get_s3_credentials, run_get, run_put
@@ -345,11 +351,75 @@ def _run_wait(
     return EXIT_OK
 
 
+def _run_preflight(
+    args: list[str],
+    out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parser = _ArgParser(err, "rgw-tiering-bench preflight")
+    parser.add_argument("--config", default="bench.json")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    try:
+        get_s3_credentials()
+        cfg = load_config(ns.config)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    run_id = generate_run_id()
+    run_dir = Path(cfg.evidence_root) / run_id
+    runner = Runner(run_dir)
+    try:
+        run_preflight_command_error_wrap(cfg, runner, run_id, stderr=err, stop_event=stop_event)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    except (PreflightError, OSError) as exc:
+        err.write(f"preflight error: {exc}\n")
+        return EXIT_RUNTIME
+    out.write(f"{run_id}\n")
+    return EXIT_OK
+
+
+def _run_collect(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parsed = _parse_common_flags("rgw-tiering-bench collect", args, err)
+    if parsed is None:
+        return EXIT_USAGE
+    cfg_path, run_id = parsed
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as exc:
+        err.write(f"config error: {exc}\n")
+        return EXIT_USAGE
+    run_dir = Path(cfg.evidence_root) / run_id
+    cfg.system = _resolve_system(cfg, run_dir)
+    runner = Runner(run_dir)
+    try:
+        run_collect(cfg, run_dir, runner, stop_event=stop_event)
+    except (CollectError, OSError) as exc:
+        err.write(f"collect error: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
 _HANDLERS: dict[str, Handler] = {
+    "collect": _run_collect,
     "compare": _run_compare,
     "export": _run_export,
     "mark": _run_mark,
     "pack": _run_pack,
+    "preflight": _run_preflight,
     "wait": _run_wait,
     "warp get": _run_warp_get,
     "warp put": _run_warp_put,
@@ -391,19 +461,23 @@ def run_cli(
             return _run_export(rest, out, err, stop_event=stop_event)
         if subcmd == "mark":
             return _run_mark(rest, out, err, stop_event=stop_event)
+        if subcmd == "collect":
+            return _run_collect(rest, out, err, stop_event=stop_event)
         if subcmd == "compare":
             return _run_compare(rest, out, err, stop_event=stop_event)
-        if subcmd == "warp put":
-            return _run_warp_put(rest, out, err, stop_event=stop_event)
-        if subcmd == "warp get":
-            return _run_warp_get(rest, out, err, stop_event=stop_event)
+        if subcmd == "export":
+            return _run_export(rest, out, err, stop_event=stop_event)
+        if subcmd == "pack":
+            return _run_pack(rest, out, err, stop_event=stop_event)
+        if subcmd == "preflight":
+            return _run_preflight(rest, out, err, stop_event=stop_event)
         if subcmd == "wait":
             return _run_wait(rest, out, err, stop_event=stop_event)
-        try:
-            return handler(rest, out, err)
-        except KeyboardInterrupt:
-            err.write("interrupted\n")
-            return EXIT_RUNTIME
+        if subcmd == "warp get":
+            return _run_warp_get(rest, out, err, stop_event=stop_event)
+        if subcmd == "warp put":
+            return _run_warp_put(rest, out, err, stop_event=stop_event)
+        return handler(rest, out, err)
 
 
 def main() -> None:
