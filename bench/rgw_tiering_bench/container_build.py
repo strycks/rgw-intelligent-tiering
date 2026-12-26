@@ -329,7 +329,10 @@ def _save_image_gzip(image: str, tar_gz_path: Path) -> tuple[str, int, str, int]
     assert proc.stdout is not None
     try:
         try:
-            with gzip.open(tmp_tar, "wb") as gz:
+            with (
+                tmp_tar.open("wb") as raw_f,
+                gzip.GzipFile(filename="", fileobj=raw_f, mode="wb", mtime=0) as gz,
+            ):
                 shutil.copyfileobj(proc.stdout, gz)
         finally:
             proc.stdout.close()

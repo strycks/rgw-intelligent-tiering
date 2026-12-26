@@ -10,6 +10,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from rgw_tiering_bench.config import parse_lifecycle_config
 from rgw_tiering_bench.container_build import (
     DEFAULT_RGW_SOCKET_PATH,
@@ -640,3 +642,26 @@ def test_sender_config_validates_unreplaced_key_and_does_not_execute_lua(tmp_pat
         encoding="utf-8",
     )
     assert sender_cfg_main([str(f), "/new/mod.so", "/new/sock"]) == 0
+
+
+def test_save_image_gzip_is_deterministic_across_pids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rgw_tiering_bench.container_build import _save_image_gzip
+
+    fake_bin = tmp_path / "fakebin"
+    _write_exec(
+        fake_bin / "docker",
+        "#!/usr/bin/env bash\n"
+        'case "$1" in\n'
+        '  save) printf "identical-tar-bytes" ;;\n'
+        '  inspect) case "$2" in *Id*) echo "sha256:abc" ;; *Size*) echo "19" ;; esac ;;\n'
+        "esac\n",
+    )
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ.get('PATH', '')}")
+
+    monkeypatch.setattr(os, "getpid", lambda: 111)
+    _, _, sha1, _ = _save_image_gzip("fake:tag", tmp_path / "a.tar.gz")
+    monkeypatch.setattr(os, "getpid", lambda: 222)
+    _, _, sha2, _ = _save_image_gzip("fake:tag", tmp_path / "b.tar.gz")
+    assert sha1 == sha2
