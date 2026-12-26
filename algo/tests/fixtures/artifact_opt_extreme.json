@@ -1,0 +1,38 @@
+{
+  "schema": "rgw-tiering-algo/opt/v3",
+  "category": {
+    "name": "x\u003cy\u0026z\u003e\"\\\u2028\u2029",
+    "size_bytes": 9223372036854775807
+  },
+  "tiers": [
+    "S\u003c0\u003e",
+    "C\u00261\u003e"
+  ],
+  "initial_tier": "S\u003c0\u003e",
+  "windows": {
+    "train_start": -9223372036854775808,
+    "split": 0,
+    "end": 9223372036854775807
+  },
+  "train": {
+    "total": 1e-7,
+    "storage": 1e+21,
+    "access": -0,
+    "move": 0.000001,
+    "transitions": 9223372036854775807
+  },
+  "test": {
+    "total": 1e+21,
+    "storage": 1e-7,
+    "access": 100000000000000000000,
+    "move": -0,
+    "transitions": -9223372036854775808
+  },
+  "full": {
+    "total": -0,
+    "storage": 0,
+    "access": 999999.5,
+    "move": 5e-324,
+    "transitions": 0
+  }
+}

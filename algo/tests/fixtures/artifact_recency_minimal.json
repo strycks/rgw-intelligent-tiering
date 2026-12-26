@@ -1,0 +1,60 @@
+{
+  "schema": "rgw-tiering-algo/recency/v1",
+  "category": {
+    "name": "tiny",
+    "size_bytes": 1
+  },
+  "tiers": [
+    "HOT",
+    "COLD"
+  ],
+  "initial_tier": "HOT",
+  "windows": {
+    "train_start": 0,
+    "split": 1,
+    "end": 2
+  },
+  "idle_days": [
+    2
+  ],
+  "min_object_size_bytes": 0,
+  "feasible": false,
+  "violation": 1e-7,
+  "feasible_test": false,
+  "train": {
+    "total": 0,
+    "storage": 0,
+    "access": 0,
+    "move": 0,
+    "eval": 0,
+    "cold_access_ratio": [
+      0
+    ],
+    "mean_latency_ms": 0,
+    "transitions": null,
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": null
+  },
+  "test": {
+    "total": 0,
+    "storage": 0,
+    "access": 0,
+    "move": 0,
+    "eval": 0,
+    "cold_access_ratio": [
+      0
+    ],
+    "mean_latency_ms": 0,
+    "transitions": {},
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": null
+  },
+  "transitions": {},
+  "final_tier_fraction": [
+    1,
+    0
+  ],
+  "by_class": {}
+}

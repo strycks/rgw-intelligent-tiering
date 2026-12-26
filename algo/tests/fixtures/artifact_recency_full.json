@@ -1,0 +1,110 @@
+{
+  "schema": "rgw-tiering-algo/recency/v1",
+  "category": {
+    "name": "1MiB",
+    "size_bytes": 1048576
+  },
+  "tiers": [
+    "STANDARD",
+    "COLD",
+    "GLACIER"
+  ],
+  "initial_tier": "STANDARD",
+  "windows": {
+    "train_start": 0,
+    "split": 108,
+    "end": 180
+  },
+  "idle_days": [
+    30,
+    90
+  ],
+  "min_object_size_bytes": 131072,
+  "feasible": true,
+  "violation": 0,
+  "feasible_test": true,
+  "train": {
+    "total": 100,
+    "storage": 60,
+    "access": 30,
+    "move": 10,
+    "eval": 0,
+    "cold_access_ratio": [
+      0.1,
+      0.05
+    ],
+    "mean_latency_ms": 15,
+    "transitions": {
+      "COLD-\u003eGLACIER": 2,
+      "STANDARD-\u003eCOLD": 1
+    },
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": 1.05
+  },
+  "test": {
+    "total": 80,
+    "storage": 50,
+    "access": 20,
+    "move": 10,
+    "eval": 0,
+    "cold_access_ratio": [
+      0.2,
+      0.1
+    ],
+    "mean_latency_ms": 20,
+    "transitions": {
+      "COLD-\u003eSTANDARD": 1
+    },
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": 1.1
+  },
+  "transitions": {
+    "COLD-\u003eSTANDARD": 1,
+    "STANDARD-\u003eCOLD": 1
+  },
+  "final_tier_fraction": [
+    0.8,
+    0.15,
+    0.05
+  ],
+  "by_class": {
+    "decay": {
+      "train": {
+        "total": 100,
+        "storage": 0,
+        "access": 0,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0.1,
+          0.05
+        ],
+        "mean_latency_ms": 0,
+        "transitions": {
+          "STANDARD-\u003eCOLD": 1
+        },
+        "eval_jobs": 0,
+        "tier_fraction": null,
+        "ratio_to_opt": null
+      },
+      "test": {
+        "total": 80,
+        "storage": 0,
+        "access": 0,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0.2,
+          0.1
+        ],
+        "mean_latency_ms": 0,
+        "transitions": null,
+        "eval_jobs": 0,
+        "tier_fraction": null,
+        "ratio_to_opt": null
+      }
+    }
+  }
+}

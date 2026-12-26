@@ -1,0 +1,71 @@
+{
+  "schema": "rgw-tiering-algo/recency/v1",
+  "category": {
+    "name": "a\u003cb\u0026c\u003ed",
+    "size_bytes": 9223372036854775807
+  },
+  "tiers": [
+    "T\u003c1\u003e",
+    "T\u00262",
+    "T\u003e3"
+  ],
+  "initial_tier": "T\u003c1\u003e",
+  "windows": {
+    "train_start": 1,
+    "split": 2,
+    "end": 3
+  },
+  "idle_days": [
+    2,
+    36500
+  ],
+  "min_object_size_bytes": 9223372036854775807,
+  "feasible": true,
+  "violation": -0,
+  "feasible_test": true,
+  "train": {
+    "total": 1e+21,
+    "storage": 1e-7,
+    "access": -0,
+    "move": 100000000000000000000,
+    "eval": 0,
+    "cold_access_ratio": [
+      1e-7,
+      1e+21
+    ],
+    "mean_latency_ms": 0,
+    "transitions": {
+      "A": 9223372036854775807,
+      "a": 1,
+      "b": 2
+    },
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": -0
+  },
+  "test": {
+    "total": -0,
+    "storage": 0,
+    "access": 0,
+    "move": 0,
+    "eval": 0,
+    "cold_access_ratio": [
+      -0,
+      0
+    ],
+    "mean_latency_ms": 0,
+    "transitions": null,
+    "eval_jobs": 0,
+    "tier_fraction": null,
+    "ratio_to_opt": 1e+21
+  },
+  "transitions": {
+    "T\u003c1\u003e-\u003eT\u00262": 9223372036854775807
+  },
+  "final_tier_fraction": [
+    1e-7,
+    1e+21,
+    -0
+  ],
+  "by_class": {}
+}
