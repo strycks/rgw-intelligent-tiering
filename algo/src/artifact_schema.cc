@@ -205,6 +205,79 @@ void describe(Visitor& v, FullData& s) {
   v.field("candidates", s.candidates);
 }
 
+template <typename Visitor>
+void describe(Visitor& v, PaybackArtifactRow& s) {
+  v.field("category", s.category);
+  v.field("size_bytes", s.size_bytes);
+  v.field("from", s.from);
+  v.field("to", s.to);
+  v.field("move_cost", s.move_cost);
+  v.field("move_cost_per_gib", s.move_cost_per_gib);
+  v.field("saving_per_day", s.saving_per_day);
+  v.nullable("payback_days", s.payback_days);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, PaybackData& s) {
+  v.field("schema", s.schema);
+  v.field("rows", s.rows);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, AccessesByWindow& s) {
+  v.field("warmup", s.warmup);
+  v.field("train", s.train);
+  v.field("test", s.test);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, TraceSummaryData& s) {
+  v.field("schema", s.schema);
+  v.field("n_objects", s.n_objects);
+  v.field("n_days", s.n_days);
+  v.field("windows", s.windows);
+  v.field("total_accesses", s.total_accesses);
+  v.field("accesses_by_window", s.accesses_by_window);
+  v.field("class_counts", s.class_counts);
+  v.field("accesses_by_class", s.accesses_by_class);
+  v.field("put_only_objects", s.put_only_objects);
+  v.field("max_daily_count", s.max_daily_count);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, ViolatorItem& s) {
+  v.field("id", s.id);
+  v.field("violation", s.violation);
+  v.field("train", s.train);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, StabilityStats& s) {
+  v.field("k", s.k);
+  v.nullable("spearman", s.spearman);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, ChosenGap& s) {
+  v.field("train_total", s.train_total);
+  v.field("test_total", s.test_total);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, ProposalData& s) {
+  v.field("schema", s.schema);
+  v.field("category", s.category);
+  v.field("status", s.status);
+  v.nullable("chosen_id", s.chosen_id);
+  v.nullable("chosen", s.chosen);
+  v.field("baseline_id", s.baseline_id);
+  v.field("top_violators", s.top_violators);
+  v.field("pareto", s.pareto);
+  v.field("stability", s.stability);
+  v.nullable("chosen_gap", s.chosen_gap);
+  v.nullable("train_ties_with_chosen", s.train_ties_with_chosen);
+}
+
 namespace {
 
 template <typename T>
@@ -217,6 +290,15 @@ Result<std::string> encode_json_text(const T& value) {
   }
   dumped->push_back('\n');
   return std::move(*dumped);
+}
+
+template <typename T>
+Result<void> write_json_file(const std::filesystem::path& path, const T& data) {
+  auto text = encode_json_text(data);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  return write_file_atomic(path, *text);
 }
 
 template <typename T>
@@ -264,36 +346,44 @@ Result<std::string> encode_artifact(const FullData& data) {
   return artifact_detail::encode_json_text(data);
 }
 
+Result<std::string> encode_artifact(const ProposalData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
+Result<std::string> encode_artifact(const PaybackData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
+Result<std::string> encode_artifact(const TraceSummaryData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
 Result<void> write_artifact(const std::filesystem::path& path, const OPTData& data) {
-  auto text = encode_artifact(data);
-  if (!text) {
-    return std::unexpected(text.error());
-  }
-  return artifact_detail::write_file_atomic(path, *text);
+  return artifact_detail::write_json_file(path, data);
 }
 
 Result<void> write_artifact(const std::filesystem::path& path, const RecencyData& data) {
-  auto text = encode_artifact(data);
-  if (!text) {
-    return std::unexpected(text.error());
-  }
-  return artifact_detail::write_file_atomic(path, *text);
+  return artifact_detail::write_json_file(path, data);
 }
 
 Result<void> write_artifact(const std::filesystem::path& path, const SweepData& data) {
-  auto text = encode_artifact(data);
-  if (!text) {
-    return std::unexpected(text.error());
-  }
-  return artifact_detail::write_file_atomic(path, *text);
+  return artifact_detail::write_json_file(path, data);
 }
 
 Result<void> write_artifact(const std::filesystem::path& path, const FullData& data) {
-  auto text = encode_artifact(data);
-  if (!text) {
-    return std::unexpected(text.error());
-  }
-  return artifact_detail::write_file_atomic(path, *text);
+  return artifact_detail::write_json_file(path, data);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const ProposalData& data) {
+  return artifact_detail::write_json_file(path, data);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const PaybackData& data) {
+  return artifact_detail::write_json_file(path, data);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const TraceSummaryData& data) {
+  return artifact_detail::write_json_file(path, data);
 }
 
 template <typename T>
@@ -318,6 +408,12 @@ template Result<SweepData> parse_artifact<SweepData>(std::string_view text,
                                                      std::string_view expected_schema);
 template Result<FullData> parse_artifact<FullData>(std::string_view text,
                                                    std::string_view expected_schema);
+template Result<ProposalData> parse_artifact<ProposalData>(std::string_view text,
+                                                           std::string_view expected_schema);
+template Result<PaybackData> parse_artifact<PaybackData>(std::string_view text,
+                                                         std::string_view expected_schema);
+template Result<TraceSummaryData> parse_artifact<TraceSummaryData>(
+    std::string_view text, std::string_view expected_schema);
 template Result<OPTData> read_artifact<OPTData>(const std::filesystem::path& path,
                                                 std::string_view expected_schema);
 template Result<RecencyData> read_artifact<RecencyData>(const std::filesystem::path& path,
@@ -326,5 +422,11 @@ template Result<SweepData> read_artifact<SweepData>(const std::filesystem::path&
                                                     std::string_view expected_schema);
 template Result<FullData> read_artifact<FullData>(const std::filesystem::path& path,
                                                   std::string_view expected_schema);
+template Result<ProposalData> read_artifact<ProposalData>(const std::filesystem::path& path,
+                                                          std::string_view expected_schema);
+template Result<PaybackData> read_artifact<PaybackData>(const std::filesystem::path& path,
+                                                        std::string_view expected_schema);
+template Result<TraceSummaryData> read_artifact<TraceSummaryData>(const std::filesystem::path& path,
+                                                                  std::string_view expected_schema);
 
 }  // namespace tiering::algo

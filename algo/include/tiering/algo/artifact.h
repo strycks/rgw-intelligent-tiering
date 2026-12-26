@@ -21,6 +21,11 @@ inline constexpr std::string_view kSchemaSweepV2 = "rgw-tiering-algo/sweep/v2";
 inline constexpr std::string_view kSchemaSweepV3 = "rgw-tiering-algo/sweep/v3";
 inline constexpr std::string_view kSchemaFullV2 = "rgw-tiering-algo/full/v2";
 inline constexpr std::string_view kSchemaFullV3 = "rgw-tiering-algo/full/v3";
+inline constexpr std::string_view kSchemaProposalV1 = "rgw-tiering-algo/proposal/v1";
+inline constexpr std::string_view kSchemaProposalV2 = "rgw-tiering-algo/proposal/v2";
+inline constexpr std::string_view kSchemaPaybackV1 = "rgw-tiering-algo/payback/v1";
+inline constexpr std::string_view kSchemaPaybackV2 = "rgw-tiering-algo/payback/v2";
+inline constexpr std::string_view kSchemaTraceSummaryV2 = "rgw-tiering-algo/trace_summary/v2";
 inline constexpr std::string_view kSchemaRecencyV1 = "rgw-tiering-algo/recency/v1";
 
 // Formats candidate parameters into the canonical ID "a=<alpha>;t=<theta,...>;m=<m>" using Go's
@@ -227,6 +232,88 @@ struct FullData {
   bool operator==(const FullData&) const = default;
 };
 
+struct PaybackArtifactRow {
+  std::string category;
+  std::int64_t size_bytes = 0;
+  std::string from;
+  std::string to;
+  double move_cost = 0.0;
+  double move_cost_per_gib = 0.0;
+  double saving_per_day = 0.0;
+  // Empty (JSON null) when saving_per_day <= 0 (endless payback).
+  std::optional<double> payback_days;
+
+  bool operator==(const PaybackArtifactRow&) const = default;
+};
+
+struct PaybackData {
+  std::string schema;
+  std::vector<PaybackArtifactRow> rows;
+
+  bool operator==(const PaybackData&) const = default;
+};
+
+struct AccessesByWindow {
+  std::int64_t warmup = 0;
+  std::int64_t train = 0;
+  std::int64_t test = 0;
+
+  bool operator==(const AccessesByWindow&) const = default;
+};
+
+struct TraceSummaryData {
+  std::string schema;
+  std::int64_t n_objects = 0;
+  std::int64_t n_days = 0;
+  OPTWindows windows;
+  std::int64_t total_accesses = 0;
+  AccessesByWindow accesses_by_window;
+  std::map<std::string, std::int64_t> class_counts;
+  std::map<std::string, std::int64_t> accesses_by_class;
+  std::int64_t put_only_objects = 0;
+  std::uint32_t max_daily_count = 0;
+
+  bool operator==(const TraceSummaryData&) const = default;
+};
+
+struct ViolatorItem {
+  std::string id;
+  double violation = 0.0;
+  WindowMetrics train;
+
+  bool operator==(const ViolatorItem&) const = default;
+};
+
+struct StabilityStats {
+  std::int64_t k = 0;
+  std::optional<double> spearman;
+
+  bool operator==(const StabilityStats&) const = default;
+};
+
+struct ChosenGap {
+  double train_total = 0.0;
+  double test_total = 0.0;
+
+  bool operator==(const ChosenGap&) const = default;
+};
+
+struct ProposalData {
+  std::string schema;
+  Category category;
+  std::string status;
+  std::optional<std::string> chosen_id;
+  std::optional<CandidateB> chosen;
+  std::string baseline_id;
+  std::vector<ViolatorItem> top_violators;
+  std::vector<std::string> pareto;
+  StabilityStats stability;
+  std::optional<ChosenGap> chosen_gap;
+  std::optional<std::int64_t> train_ties_with_chosen;
+
+  bool operator==(const ProposalData&) const = default;
+};
+
 enum class MetricsLayer {
   kA,  // tier_fraction must be present with length T.
   kB,  // tier_fraction must be null.
@@ -239,6 +326,9 @@ Result<void> validate_artifact(const OPTData& data);
 Result<void> validate_artifact(const RecencyData& data);
 Result<void> validate_artifact(const SweepData& data);
 Result<void> validate_artifact(const FullData& data);
+Result<void> validate_artifact(const ProposalData& data);
+Result<void> validate_artifact(const PaybackData& data);
+Result<void> validate_artifact(const TraceSummaryData& data);
 
 // Serializes an artifact to indented Go-compatible JSON with a trailing newline.
 // Fails with ErrorKind::kInvalid if any floating-point value is NaN or infinite.
@@ -246,12 +336,18 @@ Result<std::string> encode_artifact(const OPTData& data);
 Result<std::string> encode_artifact(const RecencyData& data);
 Result<std::string> encode_artifact(const SweepData& data);
 Result<std::string> encode_artifact(const FullData& data);
+Result<std::string> encode_artifact(const ProposalData& data);
+Result<std::string> encode_artifact(const PaybackData& data);
+Result<std::string> encode_artifact(const TraceSummaryData& data);
 
 // Encodes and atomically writes an artifact to `path` via a temp file in the same directory.
 Result<void> write_artifact(const std::filesystem::path& path, const OPTData& data);
 Result<void> write_artifact(const std::filesystem::path& path, const RecencyData& data);
 Result<void> write_artifact(const std::filesystem::path& path, const SweepData& data);
 Result<void> write_artifact(const std::filesystem::path& path, const FullData& data);
+Result<void> write_artifact(const std::filesystem::path& path, const ProposalData& data);
+Result<void> write_artifact(const std::filesystem::path& path, const PaybackData& data);
+Result<void> write_artifact(const std::filesystem::path& path, const TraceSummaryData& data);
 
 // Strictly parses, checks `expected_schema` (when non-empty), and validates an artifact document.
 template <typename T>
@@ -269,6 +365,12 @@ extern template Result<SweepData> parse_artifact<SweepData>(std::string_view tex
                                                             std::string_view expected_schema);
 extern template Result<FullData> parse_artifact<FullData>(std::string_view text,
                                                           std::string_view expected_schema);
+extern template Result<ProposalData> parse_artifact<ProposalData>(std::string_view text,
+                                                                  std::string_view expected_schema);
+extern template Result<PaybackData> parse_artifact<PaybackData>(std::string_view text,
+                                                                std::string_view expected_schema);
+extern template Result<TraceSummaryData> parse_artifact<TraceSummaryData>(
+    std::string_view text, std::string_view expected_schema);
 extern template Result<OPTData> read_artifact<OPTData>(const std::filesystem::path& path,
                                                        std::string_view expected_schema);
 extern template Result<RecencyData> read_artifact<RecencyData>(const std::filesystem::path& path,
@@ -277,5 +379,11 @@ extern template Result<SweepData> read_artifact<SweepData>(const std::filesystem
                                                            std::string_view expected_schema);
 extern template Result<FullData> read_artifact<FullData>(const std::filesystem::path& path,
                                                          std::string_view expected_schema);
+extern template Result<ProposalData> read_artifact<ProposalData>(const std::filesystem::path& path,
+                                                                 std::string_view expected_schema);
+extern template Result<PaybackData> read_artifact<PaybackData>(const std::filesystem::path& path,
+                                                               std::string_view expected_schema);
+extern template Result<TraceSummaryData> read_artifact<TraceSummaryData>(
+    const std::filesystem::path& path, std::string_view expected_schema);
 
 }  // namespace tiering::algo

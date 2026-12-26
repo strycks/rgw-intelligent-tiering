@@ -1,0 +1,113 @@
+{
+  "schema": "rgw-tiering-algo/proposal/v2",
+  "category": {
+    "name": "\u003c\u0026\u003e",
+    "size_bytes": 9223372036854775807
+  },
+  "status": "FEASIBLE",
+  "chosen_id": "a=1e-07;t=1e+21,1e-07;m=9223372036854775807",
+  "chosen": {
+    "id": "a=1e-07;t=1e+21,1e-07;m=9223372036854775807",
+    "alpha": 1e-7,
+    "theta": [
+      1e+21,
+      1e-7
+    ],
+    "min_object_size_bytes": 9223372036854775807,
+    "is_baseline": false,
+    "feasible": true,
+    "violation": 0,
+    "feasible_test": false,
+    "train": {
+      "total": 100.5,
+      "storage": 60.25,
+      "access": 25,
+      "move": 15.25,
+      "eval": 0,
+      "cold_access_ratio": [
+        0.05,
+        0.1
+      ],
+      "mean_latency_ms": 12,
+      "transitions": null,
+      "eval_jobs": 17,
+      "tier_fraction": null,
+      "ratio_to_opt": null
+    },
+    "test": {
+      "total": 50,
+      "storage": 30,
+      "access": 10,
+      "move": 10,
+      "eval": 0,
+      "cold_access_ratio": [
+        0.05,
+        0.1
+      ],
+      "mean_latency_ms": 8.5,
+      "transitions": null,
+      "eval_jobs": 0,
+      "tier_fraction": null,
+      "ratio_to_opt": null
+    },
+    "layer_a": {
+      "train": {
+        "total": 123.45,
+        "storage": 80,
+        "access": 30.25,
+        "move": 13.2,
+        "eval": 0,
+        "cold_access_ratio": [
+          1e-7,
+          2e-7
+        ],
+        "mean_latency_ms": 15.5,
+        "transitions": null,
+        "eval_jobs": 0,
+        "tier_fraction": [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "ratio_to_opt": null
+      },
+      "test": {
+        "total": -0,
+        "storage": 1e-7,
+        "access": 1e+21,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          1e-7,
+          2e-7
+        ],
+        "mean_latency_ms": 0,
+        "transitions": {},
+        "eval_jobs": 0,
+        "tier_fraction": [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "ratio_to_opt": -0
+      }
+    },
+    "delta_total_train": -1.5,
+    "delta_total_test": -0,
+    "jobs_by_path": {},
+    "final_tier_fraction": null,
+    "by_class": {}
+  },
+  "baseline_id": "base\u003c\u003e\u0026",
+  "top_violators": [],
+  "pareto": [],
+  "stability": {
+    "k": 0,
+    "spearman": -0
+  },
+  "chosen_gap": {
+    "train_total": 1e+21,
+    "test_total": -0
+  },
+  "train_ties_with_chosen": 0
+}

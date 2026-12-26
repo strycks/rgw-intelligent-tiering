@@ -5,6 +5,7 @@
 #include <expected>
 #include <format>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -211,36 +212,48 @@ Result<void> validate_window_metrics(const WindowMetrics& metrics, std::size_t t
   return {};
 }
 
-Result<void> validate_artifact(const OPTData& data) {
-  if (data.schema != kSchemaOptV3) {
-    return fail(ErrorKind::kInvalid, std::format("schema mismatch: got \"{}\", expected \"{}\"",
-                                                 data.schema, kSchemaOptV3));
+namespace {
+
+Result<std::size_t> validate_common_header(std::string_view schema,
+                                           std::string_view expected_schema,
+                                           const Category& category,
+                                           const std::vector<std::string>& tiers,
+                                           std::string_view initial_tier,
+                                           const OPTWindows& windows) {
+  if (schema != expected_schema) {
+    const std::string msg =
+        std::format("schema mismatch: got \"{}\", expected \"{}\"", schema, expected_schema);
+    return fail(ErrorKind::kInvalid, msg);
   }
-  if (auto ok = artifact_detail::validate_category(data.category, "category"); !ok) {
-    return ok;
-  }
-  if (auto ok = artifact_detail::validate_tiers_and_initial(data.tiers, data.initial_tier, "root");
-      !ok) {
+  if (auto ok = artifact_detail::validate_category(category, "category"); !ok) {
     return std::unexpected(ok.error());
   }
-  return artifact_detail::validate_windows(data.windows, "windows");
-}
-
-Result<void> validate_artifact(const RecencyData& data) {
-  if (data.schema != kSchemaRecencyV1) {
-    return fail(ErrorKind::kInvalid, std::format("schema mismatch: got \"{}\", expected \"{}\"",
-                                                 data.schema, kSchemaRecencyV1));
-  }
-  if (auto ok = artifact_detail::validate_category(data.category, "category"); !ok) {
-    return ok;
-  }
-  const auto tier_count =
-      artifact_detail::validate_tiers_and_initial(data.tiers, data.initial_tier, "root");
+  const auto tier_count = artifact_detail::validate_tiers_and_initial(tiers, initial_tier, "root");
   if (!tier_count) {
     return std::unexpected(tier_count.error());
   }
-  if (auto ok = artifact_detail::validate_windows(data.windows, "windows"); !ok) {
-    return ok;
+  if (auto ok = artifact_detail::validate_windows(windows, "windows"); !ok) {
+    return std::unexpected(ok.error());
+  }
+  return *tier_count;
+}
+
+}  // namespace
+
+Result<void> validate_artifact(const OPTData& data) {
+  const auto tier_count = validate_common_header(data.schema, kSchemaOptV3, data.category,
+                                                 data.tiers, data.initial_tier, data.windows);
+  if (!tier_count) {
+    return std::unexpected(tier_count.error());
+  }
+  return {};
+}
+
+Result<void> validate_artifact(const RecencyData& data) {
+  const auto tier_count = validate_common_header(data.schema, kSchemaRecencyV1, data.category,
+                                                 data.tiers, data.initial_tier, data.windows);
+  if (!tier_count) {
+    return std::unexpected(tier_count.error());
   }
   if (data.idle_days.size() != *tier_count - 1) {
     return fail(ErrorKind::kInvalid, std::format("idle_days length {} != T-1 ({})",
@@ -290,21 +303,10 @@ Result<void> validate_artifact(const RecencyData& data) {
 }
 
 Result<void> validate_artifact(const SweepData& data) {
-  if (data.schema != kSchemaSweepV3) {
-    const std::string msg =
-        std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema, kSchemaSweepV3);
-    return fail(ErrorKind::kInvalid, msg);
-  }
-  if (auto ok = artifact_detail::validate_category(data.category, "category"); !ok) {
-    return ok;
-  }
-  const auto tier_count =
-      artifact_detail::validate_tiers_and_initial(data.tiers, data.initial_tier, "root");
+  const auto tier_count = validate_common_header(data.schema, kSchemaSweepV3, data.category,
+                                                 data.tiers, data.initial_tier, data.windows);
   if (!tier_count) {
     return std::unexpected(tier_count.error());
-  }
-  if (auto ok = artifact_detail::validate_windows(data.windows, "windows"); !ok) {
-    return ok;
   }
   for (std::size_t i = 0; i < data.alphas.size(); ++i) {
     const std::string prefix = std::format("alphas[{}]", i);
@@ -333,21 +335,10 @@ Result<void> validate_artifact(const SweepData& data) {
 }
 
 Result<void> validate_artifact(const FullData& data) {
-  if (data.schema != kSchemaFullV3) {
-    const std::string msg =
-        std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema, kSchemaFullV3);
-    return fail(ErrorKind::kInvalid, msg);
-  }
-  if (auto ok = artifact_detail::validate_category(data.category, "category"); !ok) {
-    return ok;
-  }
-  const auto tier_count =
-      artifact_detail::validate_tiers_and_initial(data.tiers, data.initial_tier, "root");
+  const auto tier_count = validate_common_header(data.schema, kSchemaFullV3, data.category,
+                                                 data.tiers, data.initial_tier, data.windows);
   if (!tier_count) {
     return std::unexpected(tier_count.error());
-  }
-  if (auto ok = artifact_detail::validate_windows(data.windows, "windows"); !ok) {
-    return ok;
   }
   for (std::size_t i = 0; i < data.candidates.size(); ++i) {
     const auto& c = data.candidates[i];
@@ -357,6 +348,157 @@ Result<void> validate_artifact(const FullData& data) {
     }
   }
   return {};
+}
+
+namespace {
+
+// Exact two's-complement 128-bit accumulator without compiler extensions so map sums are
+// order-independent and never overflow silently.
+struct ExactSum {
+  std::uint64_t lo = 0;
+  std::int64_t hi = 0;
+
+  void add(std::int64_t v) noexcept {
+    const auto uv = static_cast<std::uint64_t>(v);
+    const std::uint64_t next = lo + uv;
+    if (v >= 0) {
+      if (next < lo) {
+        ++hi;
+      }
+    } else if (next > lo) {
+      --hi;
+    }
+    lo = next;
+  }
+
+  bool fits_i64() const noexcept {
+    const std::int64_t sign_ext = (lo >> 63U) != 0U ? -1 : 0;
+    return hi == sign_ext;
+  }
+
+  std::int64_t as_i64() const noexcept { return static_cast<std::int64_t>(lo); }
+
+  bool equals(std::int64_t target) const noexcept { return fits_i64() && as_i64() == target; }
+};
+
+Result<void> check_sum_matches(const ExactSum& sum, std::string_view sum_label,
+                               std::string_view target_label, std::int64_t target) {
+  if (sum.equals(target)) {
+    return {};
+  }
+  if (!sum.fits_i64()) {
+    const std::string msg =
+        std::format("{} overflows int64 != {}={}", sum_label, target_label, target);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  const std::string msg =
+      std::format("{}={} != {}={}", sum_label, sum.as_i64(), target_label, target);
+  return fail(ErrorKind::kInvalid, msg);
+}
+
+ExactSum sum_map_values(const std::map<std::string, std::int64_t>& counts) noexcept {
+  ExactSum sum;
+  for (const auto& [key, val] : counts) {
+    (void)key;
+    sum.add(val);
+  }
+  return sum;
+}
+
+}  // namespace
+
+Result<void> validate_artifact(const ProposalData& data) {
+  if (data.schema != kSchemaProposalV2) {
+    const std::string msg =
+        std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema, kSchemaProposalV2);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  if (auto ok = artifact_detail::validate_category(data.category, "category"); !ok) {
+    return ok;
+  }
+  if (data.status != "FEASIBLE" && data.status != "NO_FEASIBLE_CANDIDATE") {
+    const std::string msg =
+        std::format("status must be FEASIBLE or NO_FEASIBLE_CANDIDATE, got \"{}\"", data.status);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  if (data.status == "FEASIBLE") {
+    if (!data.chosen_id.has_value() || !data.chosen.has_value()) {
+      return fail(ErrorKind::kInvalid,
+                  "chosen_id and chosen must be non-null when status is FEASIBLE");
+    }
+    if (data.chosen->id != *data.chosen_id) {
+      const std::string msg =
+          std::format("chosen.id \"{}\" != chosen_id \"{}\"", data.chosen->id, *data.chosen_id);
+      return fail(ErrorKind::kInvalid, msg);
+    }
+    const std::size_t tier_count = data.chosen->theta.size() + 1;
+    if (auto ok = artifact_detail::validate_candidate_b(*data.chosen, tier_count, "chosen"); !ok) {
+      return ok;
+    }
+  } else if (data.chosen_id.has_value() || data.chosen.has_value() || data.chosen_gap.has_value()) {
+    return fail(ErrorKind::kInvalid,
+                "chosen fields must be null when status is NO_FEASIBLE_CANDIDATE");
+  }
+  return {};
+}
+
+Result<void> validate_artifact(const PaybackData& data) {
+  if (data.schema != kSchemaPaybackV2) {
+    const std::string msg =
+        std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema, kSchemaPaybackV2);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  for (std::size_t i = 0; i < data.rows.size(); ++i) {
+    const auto& r = data.rows[i];
+    const std::string prefix = std::format("rows[{}]", i);
+    if (r.category.empty()) {
+      return fail(ErrorKind::kInvalid, std::format("{}.category cannot be empty", prefix));
+    }
+    if (r.size_bytes < 1) {
+      const std::string msg =
+          std::format("{}.size_bytes must be >= 1, got {}", prefix, r.size_bytes);
+      return fail(ErrorKind::kInvalid, msg);
+    }
+    if (r.from.empty() || r.to.empty() || r.from == r.to) {
+      const std::string msg =
+          std::format("{}: invalid transition pair from=\"{}\" to=\"{}\"", prefix, r.from, r.to);
+      return fail(ErrorKind::kInvalid, msg);
+    }
+  }
+  return {};
+}
+
+Result<void> validate_artifact(const TraceSummaryData& data) {
+  if (data.schema != kSchemaTraceSummaryV2) {
+    const std::string msg = std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema,
+                                        kSchemaTraceSummaryV2);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  if (data.n_objects < 1) {
+    const std::string msg = std::format("n_objects must be >= 1, got {}", data.n_objects);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  if (data.n_days < 1) {
+    return fail(ErrorKind::kInvalid, std::format("n_days must be >= 1, got {}", data.n_days));
+  }
+  if (auto ok = artifact_detail::validate_windows(data.windows, "windows"); !ok) {
+    return ok;
+  }
+  if (auto ok = check_sum_matches(sum_map_values(data.class_counts), "sum(class_counts)",
+                                  "n_objects", data.n_objects);
+      !ok) {
+    return ok;
+  }
+  if (auto ok = check_sum_matches(sum_map_values(data.accesses_by_class), "sum(accesses_by_class)",
+                                  "total_accesses", data.total_accesses);
+      !ok) {
+    return ok;
+  }
+  ExactSum win_sum;
+  win_sum.add(data.accesses_by_window.warmup);
+  win_sum.add(data.accesses_by_window.train);
+  win_sum.add(data.accesses_by_window.test);
+  return check_sum_matches(win_sum, "warmup+train+test", "total_accesses", data.total_accesses);
 }
 
 }  // namespace tiering::algo

@@ -1,0 +1,26 @@
+{
+  "schema": "rgw-tiering-algo/trace_summary/v2",
+  "n_objects": 9223372036854775807,
+  "n_days": 9223372036854775807,
+  "windows": {
+    "train_start": -9223372036854775808,
+    "split": 0,
+    "end": 9223372036854775807
+  },
+  "total_accesses": 9223372036854775807,
+  "accesses_by_window": {
+    "warmup": 9223372036854775805,
+    "train": 1,
+    "test": 1
+  },
+  "class_counts": {
+    "Z": 1,
+    "a\u0026b": 0,
+    "a\u003cb": 9223372036854775806
+  },
+  "accesses_by_class": {
+    "a\u003cb": 9223372036854775807
+  },
+  "put_only_objects": 9223372036854775807,
+  "max_daily_count": 4294967295
+}

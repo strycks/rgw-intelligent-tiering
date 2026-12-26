@@ -1,0 +1,25 @@
+{
+  "schema": "rgw-tiering-algo/payback/v2",
+  "rows": [
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "STANDARD",
+      "to": "COLD",
+      "move_cost": 0.01,
+      "move_cost_per_gib": 2621.44,
+      "saving_per_day": 0.001,
+      "payback_days": 10
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "COLD",
+      "to": "GLACIER",
+      "move_cost": 1.5,
+      "move_cost_per_gib": 1536,
+      "saving_per_day": -0.5,
+      "payback_days": null
+    }
+  ]
+}

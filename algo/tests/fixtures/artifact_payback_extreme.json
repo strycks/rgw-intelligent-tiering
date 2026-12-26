@@ -1,0 +1,25 @@
+{
+  "schema": "rgw-tiering-algo/payback/v2",
+  "rows": [
+    {
+      "category": "a\u003cb\u0026c\u003ed",
+      "size_bytes": 9223372036854775807,
+      "from": "S\u003c0\u003e",
+      "to": "C\u003e1",
+      "move_cost": 1e-7,
+      "move_cost_per_gib": 1e+21,
+      "saving_per_day": -0,
+      "payback_days": null
+    },
+    {
+      "category": "z",
+      "size_bytes": 1,
+      "from": "A",
+      "to": "B",
+      "move_cost": -0,
+      "move_cost_per_gib": 0.000001,
+      "saving_per_day": 1e-7,
+      "payback_days": 1e+21
+    }
+  ]
+}

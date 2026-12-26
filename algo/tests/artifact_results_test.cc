@@ -2,6 +2,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <limits>
@@ -201,6 +202,194 @@ TEST(Artifact, ValidatesFullConstraints) {
     FullData bad = *base;
     bad.candidates[0].id = "bad";
     EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("candidates[0](bad).id"));
+  }
+}
+
+TEST(Artifact, ProposalPaybackAndTraceSummaryRoundTripGoGoldenFilesByteForByte) {
+  const std::string_view proposal_files[] = {
+      "artifact_proposal_feasible.json",
+      "artifact_proposal_infeasible.json",
+      "artifact_proposal_extreme.json",
+  };
+  for (const std::string_view name : proposal_files) {
+    check_golden_round_trip<ProposalData>(name, kSchemaProposalV2);
+  }
+  const std::string_view payback_files[] = {
+      "artifact_payback_full.json",
+      "artifact_payback_minimal.json",
+      "artifact_payback_extreme.json",
+  };
+  for (const std::string_view name : payback_files) {
+    check_golden_round_trip<PaybackData>(name, kSchemaPaybackV2);
+  }
+  const std::string_view summary_files[] = {
+      "artifact_trace_summary_full.json",
+      "artifact_trace_summary_minimal.json",
+      "artifact_trace_summary_extreme.json",
+  };
+  for (const std::string_view name : summary_files) {
+    check_golden_round_trip<TraceSummaryData>(name, kSchemaTraceSummaryV2);
+  }
+}
+
+TEST(Artifact, ProposalPaybackAndTraceSummaryGeneratedFieldMutationsMatchSchema) {
+  // Infeasible proposal exercises nullable fields while stability remains required and non-null.
+  const auto prop_nullable = union_sets({
+      {"chosen_id", "chosen", "stability.spearman", "chosen_gap", "train_ties_with_chosen"},
+      window_nullable("top_violators[0].train", true),
+  });
+  const std::set<std::string, std::less<>> prop_maps = {
+      "top_violators[0].train.transitions",
+  };
+  check_generated_field_mutations<ProposalData>("artifact_proposal_infeasible.json",
+                                                kSchemaProposalV2, prop_nullable, prop_maps);
+
+  check_generated_field_mutations<PaybackData>("artifact_payback_full.json", kSchemaPaybackV2,
+                                               {"rows[0].payback_days"});
+
+  const std::set<std::string, std::less<>> summary_maps = {
+      "class_counts",
+      "accesses_by_class",
+  };
+  check_generated_field_mutations<TraceSummaryData>("artifact_trace_summary_full.json",
+                                                    kSchemaTraceSummaryV2, {}, summary_maps);
+}
+
+TEST(Artifact, ValidatesProposalPaybackAndTraceSummaryConstraints) {
+  // Proposal checks
+  {
+    auto base = parse_artifact<ProposalData>(read_fixture("artifact_proposal_feasible.json"),
+                                             kSchemaProposalV2);
+    ASSERT_TRUE(base.has_value());
+    {
+      ProposalData bad = *base;
+      bad.schema = "rgw-tiering-algo/proposal/v1";
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("schema mismatch"));
+    }
+    {
+      ProposalData bad = *base;
+      bad.category.name.clear();
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("category.name"));
+    }
+    {
+      ProposalData bad = *base;
+      bad.status = "UNKNOWN";
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("status"));
+    }
+    {
+      ProposalData bad = *base;
+      bad.chosen_id.reset();
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("chosen_id"));
+    }
+    {
+      ProposalData bad = *base;
+      ASSERT_TRUE(bad.chosen.has_value());
+      CandidateB chosen = bad.chosen.value_or(CandidateB{});
+      chosen.id = "wrong";
+      bad.chosen = chosen;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("chosen.id"));
+    }
+    {
+      ProposalData bad = *base;
+      ASSERT_TRUE(bad.chosen.has_value());
+      CandidateB chosen = bad.chosen.value_or(CandidateB{});
+      chosen.layer_a.train.tier_fraction.reset();
+      bad.chosen = chosen;
+      EXPECT_THAT(validate_artifact(bad).error().message,
+                  HasSubstr("chosen.layer_a.train.tier_fraction"));
+    }
+    {
+      ProposalData bad = *base;
+      bad.status = "NO_FEASIBLE_CANDIDATE";
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("must be null"));
+    }
+  }
+
+  // Payback checks
+  {
+    auto base =
+        parse_artifact<PaybackData>(read_fixture("artifact_payback_full.json"), kSchemaPaybackV2);
+    ASSERT_TRUE(base.has_value());
+    {
+      PaybackData bad = *base;
+      bad.schema = "rgw-tiering-algo/payback/v1";
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("schema mismatch"));
+    }
+    {
+      PaybackData bad = *base;
+      bad.rows[0].category.clear();
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("rows[0].category"));
+    }
+    {
+      PaybackData bad = *base;
+      bad.rows[0].size_bytes = 0;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("rows[0].size_bytes"));
+    }
+    {
+      PaybackData bad = *base;
+      bad.rows[0].to = bad.rows[0].from;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("rows[0]"));
+    }
+  }
+
+  // TraceSummary checks including overflow and order-independent sums
+  {
+    auto base = parse_artifact<TraceSummaryData>(read_fixture("artifact_trace_summary_full.json"),
+                                                 kSchemaTraceSummaryV2);
+    ASSERT_TRUE(base.has_value());
+    {
+      TraceSummaryData bad = *base;
+      bad.schema = "rgw-tiering-algo/trace_summary/v1";
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("schema mismatch"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.n_objects = 0;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("n_objects"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.n_days = 0;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("n_days"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.windows = OPTWindows{.train_start = 10, .split = 10, .end = 20};
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("windows"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.class_counts["decay"] = 8;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("sum(class_counts)"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.accesses_by_class["decay"] = 81;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("sum(accesses_by_class)"));
+    }
+    {
+      TraceSummaryData bad = *base;
+      bad.accesses_by_window.test = 31;
+      EXPECT_THAT(validate_artifact(bad).error().message, HasSubstr("warmup+train+test"));
+    }
+    // Overflow must be caught rather than wrapping silently.
+    {
+      const auto max_i64 = std::numeric_limits<std::int64_t>::max();
+      TraceSummaryData bad = *base;
+      bad.n_objects = 1;
+      bad.class_counts = {{"a", max_i64}, {"b", max_i64}, {"c", 3}};
+      const auto res = validate_artifact(bad);
+      ASSERT_FALSE(res.has_value());
+      EXPECT_THAT(res.error().message, HasSubstr("overflows"));
+    }
+    // Intermediate cancellation must succeed regardless of key ordering.
+    {
+      const auto max_i64 = std::numeric_limits<std::int64_t>::max();
+      TraceSummaryData ok = *base;
+      ok.n_objects = max_i64;
+      ok.class_counts = {{"a", max_i64}, {"b", max_i64}, {"c", -max_i64}};
+      EXPECT_TRUE(validate_artifact(ok).has_value());
+    }
   }
 }
 
