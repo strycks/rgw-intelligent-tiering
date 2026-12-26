@@ -39,7 +39,7 @@ and `D` the day. `K` is the object name, plus `0xFF` and the version ID for a sp
 | control | `T.B` | bucket name, shard layout and bucket status |
 | counters | `T.B.V.I.S` | `K` → total accesses ever, as decimal text |
 | schedule | `D.T.B.V.S` | `K` → `1`: evaluate this object once day `D` is closed |
-| state | `T.B.V.S` | `K` → score, last and next evaluation day, generation, running transition |
+| state | `T.B.V.S` | `K` → score, last and next evaluation day, generation, deleted tombstone flag, running transition |
 
 - Counters are totals, not deltas, and each ingress writes only its own. The agent subtracts the
   total it saw last, so reading a counter twice does no harm.
@@ -50,43 +50,43 @@ and `D` the day. `K` is the object name, plus `0xFF` and the version ID for a sp
 ## Life of an access
 
 1. RGW finishes a request, and the sender emits a datagram without blocking. If ingress is down, the
-   event is lost and the request is not affected.
+   event is lost and the S3 request is not affected.
 2. Ingress adds the event to an in-memory total. On each flush it raises the counter with a
-   compare-and-swap, then inserts a schedule entry for the current day.
-3. A day closes some time after it ends, so that late flushes still count. The agent then reads
-   the schedule entry, the state and the counters. It updates the score `S = alpha * new_accesses + (1 - alpha)^days * S_previous` and picks a tier from it.
-4. If the object is already in that tier, the agent stores the new state with the next evaluation
-   day, which is the day the score would fall below the tier's threshold.
-5. Otherwise the agent marks the state as pending, with a lease, and asks `transitiond` to move the
-   object. After the reply it stores the final state.
+   compare-and-swap (CAS), then attempts to insert a schedule entry for the current day.
+3. A day closes after a configured grace period (`close_grace_ms`) so late flushes still count,
+   though cumulative counters can already include newer open-day accesses. The agent reads the
+   schedule entry, state, and counters, updates the score, and picks a tier (see
+   [scoring](scoring.md) for how evaluation time and hint selection affect the result).
+4. If the object is already in that tier, the agent stores the updated state with the next
+   evaluation day. Otherwise it claims a timed transition lease in state before calling
+   `transitiond`, and commits or leaves the lease pending based on the
+   [result](agent.md#path-of-one-object).
 
 ## Consistency
 
-**State and schedule are separate RADOS objects, and no transaction covers both.** The agent
-always works in this order:
+State and schedule live in separate RADOS objects, and no transaction covers both. For scheduled
+work the agent publishes a decision in three steps:
 
-1. compare-and-swap the state from generation G to G+1;
-2. insert the next schedule entry;
-3. remove the old schedule entry, unless its day is still open and ingress may add to it.
+1. CAS the state from generation `G` to `G+1`.
+2. Insert the next schedule entry.
+3. Remove the old schedule entry, unless its day is still open and ingress may add to it.
 
-A crash after step 1 leaves a state without its next entry, and a crash after step 2 leaves an extra
-old one. The old entry is still there in both cases, so the work is repeated. Repeating is safe,
-because the state then shows what was already done. The reconciler scans counters and state for
-objects whose entry is missing for any other reason, and adds it again.
+A crash after step 1 or step 2 leaves the old hint behind so a later pass can retry safely. Manual
+`eval` has no source hint to fall back on. When two agents race on the same object, only one wins
+the CAS; the loser reads the winning state and stops (ensuring the winner's next hint exists when
+the winner is finished and eligible). A write that times out reports an unknown outcome rather than
+a plain failure, so the caller reads the value back before continuing. See
+[crash cases](agent.md#crash-behavior-at-each-step).
 
-**Two agents may pick the same object.** Only one of them wins the compare-and-swap. The other reads
-the state again, makes sure the winner's next schedule entry exists, and stops.
+For active buckets, reconcile scans current-layout counters for configured ingress IDs.
+For a positive total it inserts today’s hint if state is absent or the total exceeds `last_cnt`. It does
+not audit schedules. It misses state without counters and can miss a lost decay, GC
+or pending lease hint when counts have already been consumed. Inspect the object and
+run [`eval`](../operations/runbook.md) when due, after any lease expires.
 
-**A write can time out and still be applied.** Such a write reports an unknown outcome, never a
-plain failure, and the caller reads the value back before it continues.
-
-**An object can be overwritten during its transition.** `transitiond` takes RGW's internal ID tag at
-the start, and RGW checks it in the final index and head update. If a new upload changed the tag,
-RGW discards the moved copy and the result is `STALE`. ETag and mtime cannot replace this check,
-because two different uploads can have the same values. This needs Ceph 21.2.1 or later; earlier
-versions report success when the final write loses the race. Current releases also skip the check
-for objects with a version ID; see the
-[known issue](../../transitiond/README.md#known-issue-in-ceph).
+An overwrite can race a move. ETag and mtime cannot replace RGW's ID tag, because two different
+uploads can share the same ETag and mtime. Check [fence limitations](transitiond.md#known-limits)
+before enabling transitions.
 
 ## Interfaces
 
