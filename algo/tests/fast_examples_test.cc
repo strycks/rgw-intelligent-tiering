@@ -13,6 +13,7 @@
 #include "tiering/algo/config.h"
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fast.h"
+#include "tiering/algo/fullsim.h"
 #include "tiering/algo/gen.h"
 #include "tiering/algo/trace.h"
 #include "tiering/algo/viterbi.h"
@@ -43,6 +44,8 @@ void compare_example(const Artifact& artifact, const std::string& expected,
 TEST(SweepExamples, DISABLED_MatchesGoForEveryCategoryAndWorkerCount) {
   std::ifstream hashes(TIERING_ALGO_FIXTURE_DIR "/sweep.sha256");
   ASSERT_TRUE(hashes);
+  std::ifstream full_hashes(TIERING_ALGO_FIXTURE_DIR "/full.sha256");
+  ASSERT_TRUE(full_hashes);
   for (const std::string name : {"archive", "mixed", "periodic"}) {
     auto exp = load_experiment(std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) /
                                ("experiment." + name + ".json"))
@@ -65,6 +68,9 @@ TEST(SweepExamples, DISABLED_MatchesGoForEveryCategoryAndWorkerCount) {
       std::string digest, path;
       ASSERT_TRUE(hashes >> digest >> path);
       ASSERT_EQ(path, name + "/" + category.name + ".json");
+      std::string full_digest, full_path;
+      ASSERT_TRUE(full_hashes >> full_digest >> full_path);
+      ASSERT_EQ(path, full_path);
       auto data = build_dataset(trace, category.size_bytes).value();
       auto opt = compute_opt_summary(data, model, tiers, 0, tiers[0], windows).value();
       for (int workers : {1, 2, 8}) {
@@ -77,8 +83,14 @@ TEST(SweepExamples, DISABLED_MatchesGoForEveryCategoryAndWorkerCount) {
         }
         result->schema = kSchemaSweepV3;
         result->category = {category.name, category.size_bytes};
-        compare_example(*result, digest,
-                        name + "-" + category.name + "-" + std::to_string(workers) + "-sweep.json");
+        auto prefix = name + "-" + category.name + "-" + std::to_string(workers);
+        compare_example(*result, digest, prefix + "-sweep.json");
+        auto full = execute_simulate(exp, data, model, policy, windows, *result, opt, {}, category);
+        if (!full) {
+          ADD_FAILURE() << full.error().message;
+          continue;
+        }
+        compare_example(*full, full_digest, prefix + "-full.json");
       }
     }
   }

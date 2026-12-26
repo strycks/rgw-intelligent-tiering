@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <span>
@@ -214,5 +215,13 @@ Result<FullSimulationOutput> run_full_simulation(const Dataset& ds, const Simula
 // Builds the deduplicated candidate list with the baseline first (keeping its
 // min_object_size_bytes) followed by each unique top_k candidate with min_object_size_bytes = 0.
 std::vector<Candidate> build_candidate_list(const Policy& base, std::span<const CandidateA> top_k);
+
+// Replays the baseline and sweep winners in both simulators and optionally writes full.json.
+Result<FullData> execute_simulate(const Experiment& exp, const Dataset& data,
+                                  const CostModel& model, const Policy& policy, Windows windows,
+                                  const SweepData& sweep, const OPTData& opt,
+                                  const std::map<std::string, std::string>& labels,
+                                  const SizeCategory& category,
+                                  const std::filesystem::path& out_path = {});
 
 }  // namespace tiering::algo

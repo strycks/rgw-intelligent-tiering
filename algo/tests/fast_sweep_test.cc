@@ -20,6 +20,7 @@
 #include "tiering/algo/config.h"
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fast.h"
+#include "tiering/algo/fullsim.h"
 #include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
@@ -90,6 +91,12 @@ TEST(Sweep, IgnoresBaseMinimumForEveryTierCount) {
       }
       for (const auto& c : result->top_k) {
         check(c);
+      }
+      auto candidates = build_candidate_list(policy, result->top_k);
+      ASSERT_FALSE(candidates.empty());
+      for (std::size_t i = 0; i < candidates.size(); ++i) {
+        EXPECT_EQ(candidates[i].is_baseline, i == 0);
+        EXPECT_EQ(candidates[i].min_object_size_bytes, i == 0 ? minimum : 0);
       }
       auto bytes = encode_artifact(*result).value();
       if (!minimum) {
