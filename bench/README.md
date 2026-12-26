@@ -1,6 +1,6 @@
 # Benchmark Tool (`rgw-tiering-bench`)
 
-Python package for packaging, scanning, exporting, and comparing RGW intelligent tiering
+Python package for running, packaging, scanning, exporting, and comparing RGW intelligent tiering
 benchmark evidence, plus container build tooling and Docker Compose configs for the C++ services.
 
 See [docs/operations/benchmark.md](../docs/operations/benchmark.md) for the operator runbook,
@@ -24,20 +24,23 @@ python3 -m venv .venv
 ## Available commands
 
 ```sh
+rgw-tiering-bench preflight --config bench.json
+rgw-tiering-bench warp put --config bench.json --run <RUN_ID>
+rgw-tiering-bench wait --config bench.json --run <RUN_ID> --phase settle
+rgw-tiering-bench warp get --config bench.json --run <RUN_ID>
+rgw-tiering-bench wait --config bench.json --run <RUN_ID> --phase resettle
+rgw-tiering-bench collect --config bench.json --run <RUN_ID>
+rgw-tiering-bench pack --config bench.json --run <RUN_ID>
 rgw-tiering-bench export --evidence <dir> [--out <dir>]
 rgw-tiering-bench compare --evidence <dirA> --evidence <dirB> --out <dir>
 rgw-tiering-bench mark --config bench.json --run <RUN_ID> --name <text>
-rgw-tiering-bench pack --evidence <dir>
-rgw-tiering-bench pack --config bench.json --run <RUN_ID>
 ```
-
-`preflight`, `warp put`, `warp get`, `wait`, and `collect` appear in usage output but are not yet
-registered in this repository.
 
 ## Layout
 
-- `rgw_tiering_bench/` — Python package (`config`, `strict_json`, `phases`, `runner`, `logparse`,
-  `secret`, `pack`, `export`, `compare`, `format_util`, `container_build`, `sender_config`, `cli`).
+- `rgw_tiering_bench/` — Python package (`config`, `strict_json`, `strict_readers`, `phases`,
+  `runner`, `logparse`, `secret`, `pack`, `export`, `compare`, `warp`, `wait`, `prom`,
+  `preflight`, `collect`, `format_util`, `container_build`, `sender_config`, `cli`).
 - `container/` — `ubuntu:24.04` Dockerfiles for `agent`, `ingress`, and `transitiond`, plus thin
   wrappers (`build-images.sh`, `build-sender.sh`, `build-on-vm.sh`).
 - `compose/` — `compose.yaml`, `compose.vstart.yaml`, `env.example`, and sample configs.

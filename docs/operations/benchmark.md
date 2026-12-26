@@ -1,13 +1,11 @@
 # Benchmark Operations Runbook
 
 This guide covers building the C++ component images and Lua sender module, deploying them with
-Docker Compose, and working with benchmark evidence using the commands currently implemented in
-`rgw-tiering-bench` (`export`, `compare`, `mark`, and `pack`).
+Docker Compose, running benchmark phases, and working with evidence using `rgw-tiering-bench`.
 
 For package installation and unit tests, see [bench/README.md](../../bench/README.md).
-
-> **Current CLI status:** `preflight`, `warp put`, `warp get`, `wait`, and `collect` are listed in
-> usage output but are not yet registered in `rgw_tiering_bench/cli.py`.
+For Ceph `21.2.2` metric and probe differences from the Go version, see
+[ADR 0008](../adr/0008-bench-ceph-v21.md).
 
 ## 1. Path and socket conventions
 
@@ -70,9 +68,12 @@ bench/container/build-on-vm.sh \
 ```
 
 Pass `--prebuilt-transitiond` to package the existing `rgw-tier-transitiond` binary in
-`--ceph-build` (omit it to run `ninja rgw-tier-transitiond`). Builds refuse any transitiond binary
-containing `RGW_TIER_TRANSITIOND_TEST_HOOKS_BUILD` and refuse to overwrite a non-empty output
-directory.
+the Ceph build tree (omit it to run `ninja rgw-tier-transitiond`). When running directly with
+`bench/container/build-images.sh`, use `--ceph-build <dir>`, `--ceph-source <dir>`, and
+`--skip-sender` as needed (`build-on-vm.sh` does not accept those three flags). Builds refuse any
+transitiond binary containing `RGW_TIER_TRANSITIOND_TEST_HOOKS_BUILD`, refuse ambiguous
+`rgw-tier-transitiond` candidates, verify `CMakeCache.txt` points at the synced `transitiond`
+source when invoking Ninja, and refuse to overwrite a non-empty output directory.
 
 ### Output layout
 
@@ -121,10 +122,16 @@ paths, and (on each RGW host) a distinct decimal `INGRESS_ID_FILE` (`1`, `2`, `3
 Keep `policy.tiers` in `compose/config/agent.json` equal to `allowed_storage_classes` in
 `compose/config/transitiond.json`, and keep `transitiond.worker_threads >= agent.worker_count`.
 
-Install the patched Lua sender script on RGW:
+Copy the built sender module into the RGW host mount and install the patched Lua script. Use
+`<out-dir>/sender/` after `build-images.sh`, or `<empty-out-dir>/` directly after standalone
+`build-sender.sh` (do not use the unpatched `sender/postrequest.lua` in the repository root):
 
 ```sh
-radosgw-admin script put --context=postrequest --infile=sender/postrequest.lua
+# Using output from build-images.sh (<out-dir>/sender/).
+# For standalone build-sender.sh, omit "/sender" from the source paths below.
+install -d -m 0755 /opt/rgw-tiering/sender
+install -m 0755 <out-dir>/sender/rgw_tiering_sender.so /opt/rgw-tiering/sender/rgw_tiering_sender.so
+radosgw-admin script put --context=postrequest --infile=<out-dir>/sender/postrequest.lua
 ```
 
 To configure the shared logical day length cleanly across services:
@@ -143,7 +150,15 @@ docker compose --profile agent up -d
 docker compose --profile ingress up -d
 ```
 
-For single-host `vstart` testing, include `-f compose.vstart.yaml` to enable `network_mode: host`.
+For single-host `vstart` testing, always pass **both** `-f compose.yaml -f compose.vstart.yaml`
+so base service images and mounts are preserved while enabling `network_mode: host`:
+
+```sh
+docker compose --env-file .env -f compose.yaml -f compose.vstart.yaml config --quiet
+docker compose --env-file .env -f compose.yaml -f compose.vstart.yaml --profile agent up -d
+docker compose --env-file .env -f compose.yaml -f compose.vstart.yaml --profile ingress up -d
+```
+
 Validate any edited Compose configuration before starting services:
 
 ```sh
@@ -152,7 +167,55 @@ docker compose --env-file .env -f compose.yaml config --quiet
 
 All services configure `json-file` logging with `max-size: "256m"` and `max-file: "4"`.
 
-## 4. Evidence commands
+## 4. Running a benchmark and handling evidence
+
+Export S3 credentials in the environment before running `preflight`, `warp`, or `wait`:
+
+```sh
+export AWS_ACCESS_KEY_ID=<key>
+export AWS_SECRET_ACCESS_KEY=<secret>
+```
+
+Credentials are passed to `warp` solely through `WARP_ACCESS_KEY` and `WARP_SECRET_KEY` and are
+redacted from command transcripts.
+
+### Pipeline
+
+```sh
+RUN_ID=$(rgw-tiering-bench preflight --config bench.json)
+rgw-tiering-bench warp put --config bench.json --run "$RUN_ID"
+rgw-tiering-bench wait --config bench.json --run "$RUN_ID" --phase settle
+rgw-tiering-bench warp get --config bench.json --run "$RUN_ID"
+rgw-tiering-bench wait --config bench.json --run "$RUN_ID" --phase resettle
+rgw-tiering-bench collect --config bench.json --run "$RUN_ID"
+rgw-tiering-bench pack --config bench.json --run "$RUN_ID"
+```
+
+- `preflight`: verifies Ceph `21.2.2`, snapshots cluster status, checks host clock offsets,
+  inspects containers (running, zero restarts, bounded `json-file` logs, max age) and provenance
+  image IDs, confirms all agent hosts agree on `day_seconds` and form a unique shard permutation
+  (`0..N-1`), secret-scans fetched container configs, validates bucket placement/emptiness/lifecycle,
+  checks `warp --version`, and records Prometheus metric availability.
+- `warp put`: runs the warp prepare phase (`--objects`, `--noclear`, `--full`), runs
+  `warp analyze --json` (recording a manifest warning on failure instead of aborting), lists all
+  objects via `boto3` into `warp/put/listing.json`, checks count equals `object_count`, and stores
+  `n_observed` in `manifest.json`.
+- `wait`: polls bucket distribution on a fixed `list_interval_s` tick after the first sample and
+  appends samples to `wait/<phase>/listing.jsonl`. Exit codes: `0` (`SETTLED`), `1`
+  (runtime/count mismatch/interrupt), `3` (`STALLED`, `TIMEOUT`, or `NO_PROMOTION`). Note:
+  `SETTLED` is a sampled count (as in Go), not proof of quiescence between paginated listings.
+- `warp get`: runs `warp get --list-existing --full` and `warp analyze --json`. Rejected with exit
+  `2` when `system` is `lifecycle`.
+- `wait --phase resettle`: requires observing a drop below `n_observed` before `SETTLED`; reports
+  `NO_PROMOTION` if all listings stay at target for `stall_window_s`. Rejected with exit `2` when
+  `system` is `lifecycle`.
+- `collect`: gathers container `inspect` and `docker logs --timestamps` (verifying the agent
+  `startup` event is still present at the head) or the five RGW lifecycle/Ceph status commands in
+  `lifecycle` mode, queries Prometheus over `[put_start - 5m, last_end + 5m]`, writes
+  `grafana/links.txt`, and publishes `post/collect_errors.json` atomically. Repeating `collect`
+  replaces earlier outputs in place (even on failure, recording errors in
+  `post/collect_errors.json`) and leaves `collect.incomplete` behind if interrupted, so copy the
+  run directory before repeating it.
 
 ### `mark`
 
