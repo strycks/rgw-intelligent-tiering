@@ -15,4 +15,11 @@ void expect_invalid(const Result<T>& result, std::string_view context = {}) {
   EXPECT_EQ(result.error().kind, ErrorKind::kInvalid) << context;
 }
 
+template <typename T>
+void expect_invalid_code(const Result<T>& result, int code, std::string_view context = {}) {
+  ASSERT_FALSE(result.has_value()) << context;
+  EXPECT_EQ(result.error().kind, ErrorKind::kInvalid) << context;
+  EXPECT_EQ(result.error().code, code) << context;
+}
+
 }  // namespace tiering
