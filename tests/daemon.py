@@ -77,6 +77,8 @@ class DaemonHandle:
         run_dir: Path | None = None,
         pause_hooks: bool = False,
         copy_delay_sec: float | None = None,
+        stdout_fifo: bool = False,
+        extra_env: dict[str, str] | None = None,
         config_overrides: dict[str, Any] | None = None,
     ):
         self._owns_dir = run_dir is None
@@ -88,6 +90,8 @@ class DaemonHandle:
         self.config_path = self.run_dir / "config.json"
         self.stdout_path = self.run_dir / "stdout.log"
         self.stderr_path = self.run_dir / "stderr.log"
+        self.fifo_path = self.run_dir / "stdout.fifo"
+        self.stdout_fifo = stdout_fifo
         self.pause_dir = self.run_dir / "pause"
         self.copy_delay_sec = copy_delay_sec
         self.hooks = PauseHook(self.pause_dir) if pause_hooks else None
@@ -142,21 +146,64 @@ class DaemonHandle:
         if self.hooks is not None:
             self.pause_dir.mkdir(parents=True, exist_ok=True)
             env["RGW_TIER_TRANSITIOND_TEST_PAUSE_DIR"] = str(self.pause_dir)
+        if extra_env:
+            env.update(extra_env)
         self._env = env
 
         self.proc: subprocess.Popen[bytes] | None = None
+        self.fifo_reader: subprocess.Popen[bytes] | None = None
+        self._fifo_stopped = False
         self._stdout_file = None
         self._stderr_file = None
 
     def start(self, timeout: float = 30.0) -> None:
         self._stdout_file = self.stdout_path.open("wb")
         self._stderr_file = self.stderr_path.open("wb")
-        self.proc = subprocess.Popen(
-            [str(self.binary), "--config", str(self.config_path)],
-            stdout=self._stdout_file,
-            stderr=self._stderr_file,
-            env=self._env,
-        )
+        if self.stdout_fifo:
+            self.fifo_path.unlink(missing_ok=True)
+            os.mkfifo(self.fifo_path)
+            self.fifo_reader = subprocess.Popen(
+                ["cat", str(self.fifo_path)],
+                stdout=self._stdout_file,
+                stderr=subprocess.DEVNULL,
+            )
+            fifo_wr_fd: int | None = None
+
+            def open_writer() -> bool:
+                nonlocal fifo_wr_fd
+                if self.fifo_reader is not None and self.fifo_reader.poll() is not None:
+                    raise RuntimeError(
+                        f"FIFO reader exited early with rc={self.fifo_reader.returncode}"
+                    )
+                try:
+                    fifo_wr_fd = os.open(self.fifo_path, os.O_WRONLY | os.O_NONBLOCK)
+                    return True
+                except OSError:
+                    return False
+
+            wait_until(open_writer, timeout=10.0, interval=0.01, description="FIFO reader open")
+            assert fifo_wr_fd is not None
+            # Clear O_NONBLOCK so the daemon inherits standard blocking FIFO semantics.
+            os.set_blocking(fifo_wr_fd, True)
+            try:
+                self.proc = subprocess.Popen(
+                    [str(self.binary), "--config", str(self.config_path)],
+                    stdout=fifo_wr_fd,
+                    stderr=self._stderr_file,
+                    env=self._env,
+                )
+            finally:
+                os.close(fifo_wr_fd)
+            fd1_target = os.readlink(f"/proc/{self.proc.pid}/fd/1")
+            if "fifo" not in fd1_target and str(self.fifo_path) not in fd1_target:
+                raise RuntimeError(f"daemon fd 1 does not point to FIFO: {fd1_target!r}")
+        else:
+            self.proc = subprocess.Popen(
+                [str(self.binary), "--config", str(self.config_path)],
+                stdout=self._stdout_file,
+                stderr=self._stderr_file,
+                env=self._env,
+            )
 
         def is_ready() -> bool:
             assert self.proc is not None
@@ -247,6 +294,19 @@ class DaemonHandle:
         wait_until(check, timeout=timeout, description=f"transition log for {job_id}")
         return found[0]
 
+    def discover_event(self, job_id: str, timeout: float = 5.0) -> dict[str, Any]:
+        found: list[dict[str, Any]] = []
+
+        def check() -> bool:
+            for ev in self.events():
+                if ev.get("event") == "discover" and ev.get("job_id") == job_id:
+                    found.append(ev)
+                    return True
+            return False
+
+        wait_until(check, timeout=timeout, description=f"discover log for {job_id}")
+        return found[0]
+
     def metrics_events(self) -> list[dict[str, Any]]:
         return [ev for ev in self.events() if ev.get("event") == "metrics"]
 
@@ -272,16 +332,50 @@ class DaemonHandle:
         wait_until(check, timeout=timeout, description=f"daemon event {event_name}")
         return found[0]
 
+    def stop_fifo_reader(self) -> None:
+        if self.fifo_reader is None:
+            raise RuntimeError("daemon was not started with stdout_fifo=True")
+        os.kill(self.fifo_reader.pid, signal.SIGSTOP)
+        self._fifo_stopped = True
+
+    def resume_fifo_reader(self, *, wait_eof: bool = False, timeout: float = 10.0) -> None:
+        if self.fifo_reader is None:
+            return
+        if self._fifo_stopped:
+            try:
+                os.kill(self.fifo_reader.pid, signal.SIGCONT)
+            except ProcessLookupError:
+                pass
+            self._fifo_stopped = False
+        if wait_eof:
+            reader = self.fifo_reader
+            try:
+                rc = reader.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                reader.kill()
+                reader.wait(timeout=5)
+                self.fifo_reader = None
+                raise RuntimeError(
+                    f"FIFO reader did not reach EOF within {timeout:.1f}s"
+                ) from exc
+            self.fifo_reader = None
+            if rc != 0:
+                raise RuntimeError(f"FIFO reader exited with non-zero status {rc}")
+
     def stop(
         self,
         *,
         sig: int = signal.SIGTERM,
         timeout: float = 40.0,
         release_hooks: bool = True,
+        resume_fifo: bool = True,
     ) -> int | None:
         if release_hooks and self.hooks is not None:
             self.hooks.release_all()
         if self.proc is None:
+            if resume_fifo:
+                self.resume_fifo_reader(wait_eof=True)
+                self._close_logs()
             return None
         if self.proc.poll() is None:
             self.proc.send_signal(sig)
@@ -291,20 +385,42 @@ class DaemonHandle:
                 self.proc.kill()
                 self.proc.wait(timeout=10)
         rc = self.proc.returncode
-        self._close_logs()
+        if resume_fifo:
+            self.resume_fifo_reader(wait_eof=True)
+            self._close_logs()
         return rc
 
     def _close_logs(self) -> None:
+        reader_error: RuntimeError | None = None
+        if self.fifo_reader is not None:
+            reader = self.fifo_reader
+            self.fifo_reader = None
+            if self._fifo_stopped:
+                try:
+                    os.kill(reader.pid, signal.SIGCONT)
+                except ProcessLookupError:
+                    pass
+                self._fifo_stopped = False
+            try:
+                rc = reader.wait(timeout=5)
+                if rc != 0:
+                    reader_error = RuntimeError(f"FIFO reader exited with non-zero status {rc}")
+            except subprocess.TimeoutExpired:
+                reader.kill()
+                reader.wait(timeout=5)
+                reader_error = RuntimeError("FIFO reader did not reach EOF within 5.0s")
         if self._stdout_file is not None:
             self._stdout_file.close()
             self._stdout_file = None
         if self._stderr_file is not None:
             self._stderr_file.close()
             self._stderr_file = None
+        if reader_error is not None:
+            raise reader_error
 
     def cleanup(self) -> None:
         try:
-            self.stop(timeout=20.0, release_hooks=True)
+            self.stop(timeout=20.0, release_hooks=True, resume_fifo=True)
         finally:
             self._close_logs()
             if self._owns_dir and self.run_dir.exists():

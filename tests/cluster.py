@@ -35,6 +35,7 @@ class ClusterEnv:
     rgw_port: int
     daemon_bin: Path
     testhooks_bin: Path
+    pending_tool_bin: Path
 
     @classmethod
     def discover(cls) -> "ClusterEnv":
@@ -59,6 +60,11 @@ class ClusterEnv:
             testhooks_bin=Path(
                 os.environ.get(
                     "TRANSITIOND_TESTHOOKS_BIN", str(bin_dir / "rgw-tier-transitiond-testhooks")
+                )
+            ),
+            pending_tool_bin=Path(
+                os.environ.get(
+                    "INDEX_PENDING_TOOL_BIN", str(bin_dir / "rgw-tier-index-pending-tool")
                 )
             ),
         )
@@ -153,8 +159,228 @@ class ClusterEnv:
             )
         return [line for line in res.stdout.decode(errors="replace").splitlines() if line]
 
+    def rados_stat(
+        self, pool: str, oid: str, timeout: float = 30.0
+    ) -> subprocess.CompletedProcess[bytes]:
+        return self._run(
+            "rados",
+            ["-c", str(self.ceph_conf), "-k", str(self.keyring), "-p", pool, "stat", oid],
+            timeout=timeout,
+        )
+
+    def rados_rm(self, pool: str, oid: str, timeout: float = 30.0) -> None:
+        res = self._run(
+            "rados",
+            ["-c", str(self.ceph_conf), "-k", str(self.keyring), "-p", pool, "rm", oid],
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"rados -p {pool} rm {oid} failed (rc={res.returncode}): "
+                f"{res.stderr.decode(errors='replace')}"
+            )
+
+    def bucket_radoslist(self, bucket: str, timeout: float = 45.0) -> list[str]:
+        res = self._run(
+            "radosgw-admin",
+            [
+                "-c",
+                str(self.ceph_conf),
+                "-k",
+                str(self.keyring),
+                "bucket",
+                "radoslist",
+                "--bucket",
+                bucket,
+            ],
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"radosgw-admin bucket radoslist --bucket {bucket} failed (rc={res.returncode}): "
+                f"{res.stderr.decode(errors='replace')}"
+            )
+        return [line.strip() for line in res.stdout.decode(errors="replace").splitlines() if line.strip()]
+
+    def zone_get(self) -> dict[str, Any]:
+        return self.admin_json("zone", "get")
+
     def bucket_stats(self, bucket: str) -> dict[str, Any]:
         return self.admin_json("bucket", "stats", "--bucket", bucket)
+
+    def bucket_layout(self, bucket: str) -> dict[str, Any]:
+        return self.admin_json("bucket", "layout", "--bucket", bucket)
+
+    def bucket_reshard(self, bucket: str, num_shards: int) -> None:
+        res = self._run(
+            "radosgw-admin",
+            [
+                "-c",
+                str(self.ceph_conf),
+                "-k",
+                str(self.keyring),
+                "bucket",
+                "reshard",
+                "--bucket",
+                bucket,
+                "--num-shards",
+                str(num_shards),
+                "--yes-i-really-mean-it",
+            ],
+            timeout=60.0,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"radosgw-admin bucket reshard --bucket {bucket} failed (rc={res.returncode}): "
+                f"{res.stderr.decode(errors='replace')}"
+            )
+
+    def gc_process(self) -> None:
+        """Run radosgw-admin gc process --include-all across the entire test cluster."""
+        res = self._run(
+            "radosgw-admin",
+            [
+                "-c",
+                str(self.ceph_conf),
+                "-k",
+                str(self.keyring),
+                "gc",
+                "process",
+                "--include-all",
+            ],
+            timeout=60.0,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"radosgw-admin gc process --include-all failed (rc={res.returncode}): "
+                f"{res.stderr.decode(errors='replace')}"
+            )
+
+    def admin_daemon(self, asok: Path, *args: str, timeout: float = 15.0) -> Any:
+        res = self._run("ceph", ["--admin-daemon", str(asok), *args], timeout=timeout)
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"ceph --admin-daemon {asok} {' '.join(args)} failed (rc={res.returncode}): "
+                f"{res.stderr.decode(errors='replace')}"
+            )
+        text = res.stdout.decode(errors="replace").strip()
+        return json.loads(text) if text else {}
+
+    def proven_tail_set(
+        self,
+        bucket: str,
+        key: str,
+        *,
+        layout: str,
+        expected_parts: int = 0,
+        part_size: int = 0,
+        upload_id: str = "",
+        storage_class: str = "STANDARD",
+    ) -> tuple[str, str, list[str]]:
+        """Return (pool, manifest_prefix, tail_oids) after validating the RADOS object layout.
+
+        Verifies the exact expected stripe count and confirms every tail OID exists in the
+        resolved pool via rados stat.
+        """
+        import math
+
+        stat = self.object_stat(bucket, key)
+        obj_size = int(stat.get("accounted_size", stat["size"]))
+        manifest = stat["manifest"]
+        head_size = int(manifest["head_size"])
+        rules = manifest.get("rules", [])
+        if rules:
+            stripe_size = int(rules[0]["val"]["stripe_max_size"])
+        else:
+            stripe_size = int(manifest["stripe_max_size"])
+        prefix = str(manifest["prefix"])
+        tail_placement = manifest.get("tail_placement", {})
+        tail_marker = str(
+            tail_placement.get("bucket", {}).get("marker")
+            or manifest.get("tail_bucket", {}).get("marker")
+            or tail_placement["bucket_marker"]
+        )
+        prule = str(tail_placement.get("placement_rule") or DEFAULT_PLACEMENT).split("/", 1)[0]
+
+        zone = self.zone_get()
+        pool = ""
+        for entry in zone.get("placement_pools", []):
+            if entry.get("key") == prule:
+                sc_map = entry.get("val", {}).get("storage_classes", {})
+                pool = str(
+                    sc_map.get(storage_class, {}).get("data_pool")
+                    or entry.get("val", {}).get("data_pool")
+                    or ""
+                )
+                break
+        if not pool:
+            raise RuntimeError(
+                f"could not resolve tail pool for rule {prule!r} class {storage_class!r}"
+            )
+
+        if layout == "multipart":
+            expected_prefix = f"{key}.{upload_id}"
+            if prefix != expected_prefix or head_size != 0:
+                raise AssertionError(
+                    f"unexpected multipart manifest: prefix={prefix!r} (expected {expected_prefix!r}), "
+                    f"head_size={head_size}"
+                )
+
+        head_oid = f"{tail_marker}_{key}"
+        tail_oids: list[str] = []
+        for oid in self.bucket_radoslist(bucket):
+            if oid == head_oid:
+                continue
+            if layout == "atomic":
+                shadow_pfx = f"{tail_marker}__shadow_{prefix}"
+                if oid.startswith(shadow_pfx) and re.fullmatch(
+                    r"0|[1-9][0-9]*", oid[len(shadow_pfx) :]
+                ):
+                    tail_oids.append(oid)
+                else:
+                    raise AssertionError(f"unexpected atomic oid {oid!r} (prefix {shadow_pfx!r})")
+            elif layout == "multipart":
+                mp_base = f"{tail_marker}__multipart_{prefix}."
+                sh_base = f"{tail_marker}__shadow_{prefix}."
+                if oid.startswith(mp_base):
+                    suffix = oid[len(mp_base) :]
+                    if re.fullmatch(r"[1-9][0-9]*", suffix) and 1 <= int(suffix) <= expected_parts:
+                        tail_oids.append(oid)
+                        continue
+                elif oid.startswith(sh_base):
+                    rest = oid[len(sh_base) :]
+                    match = re.fullmatch(r"([1-9][0-9]*)_([1-9][0-9]*)", rest)
+                    if match and 1 <= int(match.group(1)) <= expected_parts:
+                        tail_oids.append(oid)
+                        continue
+                raise AssertionError(f"unexpected multipart oid {oid!r} for prefix {prefix!r}")
+            else:
+                raise ValueError(f"unknown layout {layout!r}")
+
+        if layout == "atomic":
+            expected_count = math.ceil((obj_size - head_size) / float(stripe_size))
+            if len(tail_oids) != expected_count or expected_count <= 0:
+                raise AssertionError(
+                    f"atomic tail count {len(tail_oids)} != expected {expected_count}"
+                )
+        else:
+            if expected_parts <= 0 or part_size <= 0:
+                raise ValueError("multipart tail proof requires positive expected_parts and part_size")
+            expected_count = expected_parts * math.ceil(part_size / float(stripe_size))
+            if len(tail_oids) != expected_count or expected_count <= 0:
+                raise AssertionError(
+                    f"multipart tail count {len(tail_oids)} != expected {expected_count}"
+                )
+
+        for oid in tail_oids:
+            res = self.rados_stat(pool, oid)
+            if res.returncode != 0:
+                raise AssertionError(
+                    f"rados stat failed for tail oid {oid!r} in pool {pool!r} "
+                    f"(rc={res.returncode}): {res.stderr.decode(errors='replace').strip()}"
+                )
+
+        return pool, prefix, sorted(tail_oids)
 
     def object_stat(self, bucket: str, key: str, version_id: str | None = None) -> dict[str, Any]:
         args = ["object", "stat", "--bucket", bucket, "--object", key]

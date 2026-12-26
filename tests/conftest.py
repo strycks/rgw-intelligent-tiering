@@ -47,6 +47,16 @@ def testhooks_bin(cluster: ClusterEnv) -> Path:
 
 
 @pytest.fixture(scope="session")
+def pending_tool_bin(cluster: ClusterEnv) -> Path:
+    if not cluster.pending_tool_bin.is_file() or not os.access(cluster.pending_tool_bin, os.X_OK):
+        raise RuntimeError(
+            f"cluster {cluster.s3_endpoint} is reachable, but pending index tool binary is "
+            f"missing or not executable at {cluster.pending_tool_bin}"
+        )
+    return cluster.pending_tool_bin
+
+
+@pytest.fixture(scope="session")
 def s3() -> Any:
     """S3 client for the test user that vstart creates in every cluster."""
     # Fixed, public values from Ceph's vstart.sh; they open nothing but throwaway clusters.
@@ -109,6 +119,8 @@ def daemon_factory(cluster: ClusterEnv) -> Iterator[Callable[..., DaemonHandle]]
         binary: Path | None = None,
         pause_hooks: bool = False,
         copy_delay_sec: float | None = None,
+        stdout_fifo: bool = False,
+        extra_env: dict[str, str] | None = None,
         run_dir: Path | None = None,
         auto_start: bool = True,
         **config_overrides: Any,
@@ -126,6 +138,8 @@ def daemon_factory(cluster: ClusterEnv) -> Iterator[Callable[..., DaemonHandle]]
             run_dir=run_dir,
             pause_hooks=pause_hooks,
             copy_delay_sec=copy_delay_sec,
+            stdout_fifo=stdout_fifo,
+            extra_env=extra_env,
             config_overrides=config_overrides,
         )
         handles.append(handle)
