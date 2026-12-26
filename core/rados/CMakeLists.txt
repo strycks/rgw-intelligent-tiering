@@ -21,4 +21,5 @@ if(TIERING_SANITIZE STREQUAL "thread")
   set(tsan_properties PROPERTIES ENVIRONMENT
       "TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp")
 endif()
-gtest_discover_tests(rados_store_test DISCOVERY_MODE PRE_TEST ${tsan_properties})
+gtest_discover_tests(rados_store_test DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+                     ${tsan_properties})
