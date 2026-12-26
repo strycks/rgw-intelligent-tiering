@@ -190,6 +190,14 @@ TEST(TransitionProtocol, RejectsInvalidRequests) {
   expect_invalid(encode_transition_request(TransitionOp::kTransition, bad));
 
   bad = base;
+  bad.job_id = std::string("job\x7f", 4);
+  expect_invalid(encode_transition_request(TransitionOp::kTransition, bad));
+
+  bad = base;
+  bad.job_id = std::string(129, 'x');
+  expect_invalid(encode_transition_request(TransitionOp::kTransition, bad));
+
+  bad = base;
   bad.object.bucket.instance = "";
   expect_invalid(encode_transition_request(TransitionOp::kTransition, bad));
 
@@ -234,6 +242,48 @@ TEST(TransitionProtocol, RejectsInvalidRequests) {
   bad.target_storage_class = "";
   expect_invalid(encode_transition_request(TransitionOp::kTransition, bad));
 
+  // Transition request distinguishes absent expected_mtime_ns from 0.
+  auto transition_absent = base;
+  transition_absent.expected_mtime_ns = std::nullopt;
+  const auto transition_absent_frame =
+      encode_transition_request(TransitionOp::kTransition, transition_absent);
+  ASSERT_TRUE(transition_absent_frame.has_value());
+  EXPECT_EQ(decode_transition_request(*transition_absent_frame).value().request.expected_mtime_ns,
+            std::nullopt);
+
+  auto transition_zero = base;
+  transition_zero.expected_mtime_ns = 0ULL;
+  const auto transition_zero_frame =
+      encode_transition_request(TransitionOp::kTransition, transition_zero);
+  ASSERT_TRUE(transition_zero_frame.has_value());
+  EXPECT_NE(*transition_absent_frame, *transition_zero_frame);
+  const auto decoded_transition_zero = decode_transition_request(*transition_zero_frame);
+  ASSERT_TRUE(decoded_transition_zero.has_value());
+  EXPECT_EQ(decoded_transition_zero->request.expected_mtime_ns, std::optional<std::uint64_t>{0ULL});
+
+  // Reserved request flag bit 1 set must be rejected.
+  auto bad_flag = *transition_absent_frame;
+  bad_flag[bad_flag.size() - 9] = std::byte{0x02};
+  expect_invalid(decode_transition_request(bad_flag));
+
+  // Expected mtime flag unset with non-zero expected_mtime_ns must be rejected.
+  auto nonzero_without_flag = *transition_absent_frame;
+  nonzero_without_flag[nonzero_without_flag.size() - 1] = std::byte{0x01};
+  expect_invalid(decode_transition_request(nonzero_without_flag));
+
+  // Bad magic (RGWA), unsupported version (0x02), and response msg_type (0x81) on request.
+  auto bad_magic = from_hex(kGoldenTransitionReqHex);
+  bad_magic[3] = std::byte{'A'};
+  expect_invalid(decode_transition_request(bad_magic));
+
+  auto bad_version = from_hex(kGoldenTransitionReqHex);
+  bad_version[4] = std::byte{0x02};
+  expect_invalid(decode_transition_request(bad_version));
+
+  auto response_type_as_request = from_hex(kGoldenTransitionReqHex);
+  response_type_as_request[5] = static_cast<std::byte>(kTransitionMsgResponse);
+  expect_invalid(decode_transition_request(response_type_as_request));
+
   // Trailing byte on request frame.
   auto trailing = from_hex(kGoldenTransitionReqHex);
   trailing.push_back(std::byte{0xEE});
@@ -269,6 +319,11 @@ TEST(TransitionProtocol, RejectsInvalidResponsesAndAbsentSnapshotFields) {
       .job_id = "",
       .message = "busy",
   };
+  auto invalid_outcome = absent;
+  invalid_outcome.outcome = std::bit_cast<TransitionOutcome>(std::uint8_t{0});
+  expect_invalid(encode_transition_response(invalid_outcome));
+  invalid_outcome.outcome = std::bit_cast<TransitionOutcome>(std::uint8_t{14});
+  expect_invalid(encode_transition_response(invalid_outcome));
   const auto absent_frame = encode_transition_response(absent);
   ASSERT_TRUE(absent_frame.has_value());
   EXPECT_EQ(decode_transition_response(*absent_frame).value(), absent);
@@ -380,7 +435,9 @@ TEST(TransitionProtocol, DistinguishesBucketNotFoundAndFormatsInflightKey) {
   ASSERT_TRUE(key_a.has_value());
   ASSERT_TRUE(key_b.has_value());
   EXPECT_NE(*key_a, *key_b);
-  EXPECT_EQ(key_a->size(), 12U + 1U + 3U + 1U);
+  EXPECT_EQ(*key_a, std::string("\x00\x00\x00\x01t\x00\x00\x00\x03"
+                                "b.1\x00\x00\x00\x01k",
+                                17));
 }
 
 TEST(TransitionProtocol, SurvivesEveryTruncationAndSingleByteMutationOfGoldenFrames) {

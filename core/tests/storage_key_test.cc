@@ -120,6 +120,11 @@ TEST(StorageKey, TransitionBuilderNormalizesNullAndMatchesValidatorLimits) {
   const auto k4 = build_transition_storage_key("tài-liệu", "v2");
   ASSERT_TRUE(k4.has_value());
   EXPECT_EQ(*k4, std::string("tài-liệu") + '\xff' + "v2");
+  const auto parsed_k4 = parse_transition_storage_key(*k4);
+  ASSERT_TRUE(parsed_k4.has_value());
+  EXPECT_EQ(parsed_k4->object_name, "tài-liệu");
+  EXPECT_EQ(parsed_k4->version_id, "v2");
+  EXPECT_TRUE(parsed_k4->is_versioned);
 
   expect_invalid(build_transition_storage_key("", "v1"));
   expect_invalid(
@@ -131,6 +136,7 @@ TEST(StorageKey, TransitionBuilderNormalizesNullAndMatchesValidatorLimits) {
                                               "1"));
   expect_invalid(build_transition_storage_key(std::string_view("rep\0ort", 7), "v1"));
   expect_invalid(build_transition_storage_key("\xc3\x28", "v1"));
+  expect_invalid(parse_transition_storage_key("\xc3\x28"));
 
   const std::string max_ok(kMaxTransitionStorageKeyLength, 'a');
   const std::string too_long(kMaxTransitionStorageKeyLength + 1, 'a');
@@ -159,7 +165,10 @@ TEST(StorageKey, AllowsNonUtf8VersionIdWhileRejectingInvalidUtf8ObjectName) {
   EXPECT_FALSE(is_valid_utf8("\xed\xa0\x80"));      // UTF-16 surrogate.
   EXPECT_FALSE(is_valid_utf8("\xf0\x80\x80\x80"));  // Overlong 4-byte.
   EXPECT_FALSE(is_valid_utf8("\xf4\x90\x80\x80"));  // Above U+10FFFF.
+  EXPECT_FALSE(is_valid_utf8("\xf5\x80\x80\x80"));  // Invalid leading byte 0xF5.
   EXPECT_FALSE(is_valid_utf8("\xc3"));              // Truncated sequence.
+  EXPECT_TRUE(is_valid_utf8("hello"));              // Plain ASCII.
+  EXPECT_TRUE(is_valid_utf8("\xf0\x9f\x98\x80"));   // 4-byte emoji U+1F600.
   EXPECT_TRUE(is_valid_utf8("\xf4\x8f\xbf\xbf"));   // U+10FFFF.
   EXPECT_TRUE(is_valid_utf8("tài-liệu"));
 }
