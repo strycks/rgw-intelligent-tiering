@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-add_library(tiering_core INTERFACE)
-target_include_directories(tiering_core INTERFACE include)
-target_link_libraries(tiering_core INTERFACE tiering_options)
+find_package(Threads REQUIRED)
 
-tiering_test(core_test SOURCES tests/error_test.cc LIBS tiering_core)
+add_library(tiering_core STATIC src/clock.cc src/fake_clock.cc src/interfaces.cc)
+target_include_directories(tiering_core PUBLIC include)
+target_link_libraries(tiering_core PUBLIC tiering_options Threads::Threads)
+
+tiering_test(core_test SOURCES tests/clock_test.cc tests/error_test.cc LIBS tiering_core)

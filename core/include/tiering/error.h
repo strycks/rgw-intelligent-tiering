@@ -11,10 +11,11 @@ namespace tiering {
 enum class ErrorKind {
   kTransient,       // Nothing was applied; retrying may succeed.
   kUnknownOutcome,  // The write may have been applied; read back before retrying.
-  kConflict,        // A compare-and-swap found a different value.
+  kConflict,        // A compare-and-swap, exclusive create or version check lost.
   kNotFound,
   kInvalid,    // Malformed data or configuration.
   kPermanent,  // Retrying will not help.
+  kCancelled,  // A stop was requested before any write was sent.
 };
 
 struct Error {
