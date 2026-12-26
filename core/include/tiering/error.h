@@ -22,13 +22,16 @@ struct Error {
   ErrorKind kind;
   int code = 0;  // Positive errno, or 0 when none applies.
   std::string message;
+  std::string phase{};  // Optional operation phase; empty lets the caller supply a default.
 };
 
 template <typename T>
 using Result = std::expected<T, Error>;
 
-inline std::unexpected<Error> fail(ErrorKind kind, std::string message, int code = 0) {
-  return std::unexpected(Error{.kind = kind, .code = code, .message = std::move(message)});
+inline std::unexpected<Error> fail(ErrorKind kind, std::string message, int code = 0,
+                                   std::string phase = {}) {
+  return std::unexpected(
+      Error{.kind = kind, .code = code, .message = std::move(message), .phase = std::move(phase)});
 }
 
 }  // namespace tiering

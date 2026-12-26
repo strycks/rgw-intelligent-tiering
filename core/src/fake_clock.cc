@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <stop_token>
 
@@ -25,6 +27,20 @@ bool FakeClock::sleep_for(std::chrono::nanoseconds duration, std::stop_token sto
     return false;
   }
   advance(std::max(duration, std::chrono::nanoseconds::zero()));
+  return true;
+}
+
+bool FakeClock::wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
+                           SteadyTime deadline, std::stop_token stop,
+                           const std::function<bool()>& ready) {
+  // Poll every real millisecond so advance() from another thread is observed without keeping a
+  // waiter list on the clock.
+  while (!ready()) {
+    if (stop.stop_requested() || steady_now() >= deadline) {
+      return ready();
+    }
+    changed.wait_for(lock, stop, std::chrono::milliseconds(1), ready);
+  }
   return true;
 }
 

@@ -4,6 +4,9 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <condition_variable>
+#include <latch>
+#include <mutex>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -68,6 +71,73 @@ TEST(SystemClock, StopEndsASleepEarly) {
 
   EXPECT_FALSE(completed);
   EXPECT_LT(clock.steady_now() - start, 1min);
+}
+
+TEST(FakeClock, WaitUntilReturnsFalseWhenClockAdvancesPastDeadline) {
+  FakeClock clock(kStart);
+  const SteadyTime deadline = clock.steady_now() + 1h;
+  std::mutex mutex;
+  std::condition_variable_any changed;
+  std::latch started(1);
+  bool ready_result = true;
+  {
+    std::jthread waiter([&](std::stop_token stop) {
+      std::unique_lock lock(mutex);
+      started.count_down();
+      ready_result =
+          clock.wait_until(lock, changed, deadline, std::move(stop), [] { return false; });
+    });
+    started.wait();
+    clock.advance(1h);
+    waiter.join();
+  }
+  EXPECT_FALSE(ready_result);
+}
+
+TEST(FakeClock, WaitUntilWakesImmediatelyWhenConditionBecomesReady) {
+  FakeClock clock(kStart);
+  const SteadyTime deadline = clock.steady_now() + 1h;
+  std::mutex mutex;
+  std::condition_variable_any changed;
+  bool flag = false;
+  std::latch started(1);
+  bool ready_result = false;
+  {
+    std::jthread waiter([&](std::stop_token stop) {
+      std::unique_lock lock(mutex);
+      started.count_down();
+      ready_result =
+          clock.wait_until(lock, changed, deadline, std::move(stop), [&] { return flag; });
+    });
+    started.wait();
+    {
+      const std::scoped_lock lock(mutex);
+      flag = true;
+    }
+    changed.notify_all();
+    waiter.join();
+  }
+  EXPECT_TRUE(ready_result);
+}
+
+TEST(SystemClock, WaitUntilReturnsFalseOnTimeoutAndTrueWhenReady) {
+  SystemClock clock;
+  std::mutex mutex;
+  std::condition_variable_any changed;
+  std::unique_lock lock(mutex);
+  EXPECT_FALSE(
+      clock.wait_until(lock, changed, clock.steady_now() + 10ms, {}, [] { return false; }));
+  EXPECT_TRUE(clock.wait_until(lock, changed, clock.steady_now() + 1h, {}, [] { return true; }));
+}
+
+TEST(Clock, DeadlineAfterSaturatesWithoutOverflow) {
+  const SteadyTime base = SteadyTime::max() - 10ms;
+  EXPECT_EQ(deadline_after(base, 5ms), SteadyTime::max() - 5ms);
+  EXPECT_EQ(deadline_after(base, 10ms), SteadyTime::max());
+  EXPECT_EQ(deadline_after(base, 1h), SteadyTime::max());
+  EXPECT_EQ(deadline_after(base, std::chrono::nanoseconds::max()), SteadyTime::max());
+  EXPECT_EQ(deadline_after(base, 0ns), base);
+  EXPECT_EQ(deadline_after(base, -5ms), base);
 }
 
 }  // namespace
