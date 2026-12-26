@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rgw-tiering-bench"
+version = "0.1.0"
+description = "Pilot benchmark harness and tooling for RGW intelligent tiering"
+requires-python = ">=3.12"
+dependencies = [
+    "zstandard>=0.22",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+]
+
+[project.scripts]
+rgw-tiering-bench = "rgw_tiering_bench.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["rgw_tiering_bench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+files = ["rgw_tiering_bench", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["zstandard", "zstandard.*"]
+ignore_missing_imports = true

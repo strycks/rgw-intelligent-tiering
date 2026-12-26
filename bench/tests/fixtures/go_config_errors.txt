@@ -1,0 +1,13 @@
+unknown_field	failed to decode config: json: unknown field "unknown_field"
+null_top	null value rejected: null value is not allowed at "evidence_root"
+null_nested	null value rejected: null value is not allowed at "ssh.user"
+trailing_token	trailing tokens found after config JSON: 12345
+invalid_duration	put_tail_duration "invalid_dur" is invalid duration or <= 0: time: invalid duration "invalid_dur"
+endpoint_no_scheme	s3_endpoints[0] "rgw-1:8080" is invalid; must have http:// or https:// scheme and host
+zero_agent	at least 1 host must have 'agent' component, found 0
+pair_mismatch	hosts[1] must have both 'agent' and 'transitiond' or neither (agent and transitiond run 1:1)
+deleted_quiet_window	failed to decode config: json: unknown field "quiet_window_s"
+missing_stall_window	stall_window_s must be > 0, got 0
+sci_int_1e3	failed to decode config: json: cannot unmarshal number 1e3 into Go struct field Config.object_count of type int64
+bool_as_int	failed to decode config: json: cannot unmarshal bool into Go struct field Config.object_count of type int64
+nan_value	invalid JSON syntax: invalid character 'N' looking for beginning of value

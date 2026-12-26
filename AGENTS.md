@@ -13,7 +13,7 @@ The original Go version is the reference for behavior.
 | `ingress/` | Receives access events and flushes counters. Public `librados` only |
 | `sender/` | RGW Lua script and the C module that sends events |
 | `algo/` | Offline simulator and policy search. No Ceph dependency |
-| `bench/` | Benchmark orchestration and reports |
+| `bench/` | Benchmark orchestration and reports (Python) |
 | `tests/` | Cluster tests shared by all components (Python, pytest) |
 | `tools/` | Build and test-machine scripts |
 | `docs/` | `design/` per component, `adr/` for decisions, plus configuration, protocol and operations |
