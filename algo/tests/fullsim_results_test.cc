@@ -71,6 +71,21 @@ TEST(FullResults, ComparesBothWindowsWithIndependentOracleAndGoFile) {
     EXPECT_EQ(c.train.ratio_to_opt, c.train.total / 200);
     EXPECT_EQ(c.test.ratio_to_opt, c.test.total / 100);
   }
+  data.objects.front().label_class.clear();
+  exp.warmup_days = 1;
+  exp.objective.constraints = {{"mean_latency_ms", "", 1}};
+  auto constrained = execute_simulate(exp, data, model, policy, {0, 1, 5, 10}, sweep, opt,
+                                      {{"obj_small", "fallback"}}, category);
+  ASSERT_TRUE(constrained) << constrained.error().message;
+  for (const auto& candidate : constrained->candidates) {
+    EXPECT_TRUE(candidate.by_class.contains("fallback"));
+    EXPECT_FALSE(candidate.feasible);
+    EXPECT_FALSE(candidate.feasible_test);
+    EXPECT_GT(candidate.violation, 0);
+  }
+  EXPECT_EQ(bytes_sha256(encode_artifact(*constrained).value()).value(),
+            "328a310f5f7a73d6500e9c3911cad9b66296a05b03662953ae128b549b14c5fa");
+  exp.warmup_days = 0;
   auto no_opt =
       execute_simulate(exp, data, model, policy, {0, 0, 5, 10}, sweep, {}, {}, category).value();
   for (const auto& c : no_opt.candidates) {

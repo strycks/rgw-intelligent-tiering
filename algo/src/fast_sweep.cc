@@ -309,6 +309,12 @@ Result<SweepData> sweep(const Dataset& data, const CostModel& model, const Polic
       exp.k_per_alpha < 1 || exp.top_k < 0 || exp.workers > kMaxWorkers) {
     return fail(ErrorKind::kInvalid, "invalid sweep parameters");
   }
+  // Equal-cost pruning depends on visiting threshold vectors in lexicographic order.
+  for (std::size_t i = 0; i < grid.size(); ++i) {
+    if (!std::isfinite(grid[i]) || (i && !(grid[i] > grid[i - 1]))) {
+      return fail(ErrorKind::kInvalid, "theta grid must be finite and strictly increasing");
+    }
+  }
   if (policy.tiers.size() == 3 && grid.size() > 2048) {
     return fail(ErrorKind::kInvalid, "theta grid exceeds three-tier limit");
   }

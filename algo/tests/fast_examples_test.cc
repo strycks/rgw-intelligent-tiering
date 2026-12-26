@@ -40,6 +40,32 @@ void compare_example(const Artifact& artifact, const std::string& expected,
 }
 }  // namespace
 
+TEST(SweepExamples, TinyTraceMatchesGoThroughFullSimulation) {
+  auto exp = load_experiment(TIERING_ALGO_FIXTURE_DIR "/experiment.tiny.json").value();
+  auto model = load_cost_model(exp.resolved_cost).value();
+  auto policy =
+      parse_policy(nlohmann::json::parse(std::ifstream(exp.resolved_base_policy))).value();
+  auto grid = build_theta_grid(exp.theta_grid, policy).value();
+  TempDir dir("tiny");
+  auto gen = load_generator_config(exp.resolved_gen_config).value();
+  ASSERT_TRUE(generate_trace(gen.config, gen.sha256, dir.path()));
+  auto trace = load_trace(dir.path() / "trace.csv.gz").value();
+  auto windows = compute_windows(exp, trace.meta).value();
+  const auto& category = exp.size_categories.front();
+  auto data = build_dataset(trace, category.size_bytes).value();
+  const std::vector<std::string> tiers{"STANDARD", "COLD", "GLACIER"};
+  auto opt = compute_opt_summary(data, model, tiers, 0, tiers.front(), windows).value();
+  auto result = sweep(data, model, policy, 0, windows, grid, exp, &opt).value();
+  result.schema = kSchemaSweepV3;
+  result.category = {category.name, category.size_bytes};
+  compare_example(result, "f4785437c4ceb6dbef345528ce4303709fdf0028aeada5ec34df5705ccb82e05",
+                  "tiny-sweep.json");
+  auto full =
+      execute_simulate(exp, data, model, policy, windows, result, opt, {}, category).value();
+  compare_example(full, "f115dce8e43e0188c245c0427bae55798034f425245d11765bcc2df8a0131531",
+                  "tiny-full.json");
+}
+
 // Run with cmake --preset release -DTIERING_SWEEP_GOLDENS=ON, then build and ctest -R SweepGoldens.
 TEST(SweepExamples, DISABLED_MatchesGoForEveryCategoryAndWorkerCount) {
   std::ifstream hashes(TIERING_ALGO_FIXTURE_DIR "/sweep.sha256");

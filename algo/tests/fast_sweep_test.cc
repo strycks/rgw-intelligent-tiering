@@ -41,6 +41,14 @@ Experiment experiment() {
   return exp;
 }
 
+TEST(Sweep, RejectsUnorderedOrRepeatedThresholds) {
+  Policy policy;
+  policy.tiers = {{"T0", {}, 1}, {"T1", {}, 0}};
+  for (const auto& grid : {std::array{.1, .2, .2}, std::array{.1, .3, .2}}) {
+    EXPECT_FALSE(sweep({}, {}, policy, 0, {0, 0, 1, 2}, grid, experiment()));
+  }
+}
+
 TEST(Sweep, IgnoresBaseMinimumForEveryTierCount) {
   auto model = load_cost_model(TIERING_ALGO_FIXTURE_DIR "/fast_cost.json").value();
   auto exp = experiment();
