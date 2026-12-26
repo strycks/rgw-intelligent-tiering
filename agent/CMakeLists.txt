@@ -8,6 +8,7 @@ tiering_test(agent_test SOURCES tests/config_test.cc tests/control_cache_test.cc
              tests/dispatch_test.cc tests/job_test.cc tests/metrics_test.cc tests/pending_cache_test.cc
              tests/worker_test.cc tests/gc_test.cc tests/recovery_test.cc tests/transition_test.cc
              tests/lane_test.cc tests/lane_stress_test.cc
+             tests/schedule_oid_test.cc
              LIBS tiering_agent tiering_fakes)
 target_compile_definitions(agent_test PRIVATE
                            AGENT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
