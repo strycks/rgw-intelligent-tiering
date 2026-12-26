@@ -1,0 +1,5 @@
+Usage of gen:
+  -config string
+    	path to synthetic trace config JSON
+  -out-dir string
+    	output directory for generated trace files

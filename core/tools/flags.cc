@@ -12,6 +12,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+
+#include "tiering/error.h"
 namespace tiering::tools {
 using namespace std::chrono;
 namespace {
@@ -199,42 +202,47 @@ std::string duration_text(nanoseconds value) {
   return out + text + "s";
 }
 namespace {
-std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeout) {
+Result<void> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeout) {
   const auto defaults = flags;
-  auto usage = [&](int status) {
+  auto usage = [&]() {
     std::cerr << "Usage of " << argv[0] << ":\n";
     for (const auto& [name, f] : defaults) {
       std::cerr << "  -" << name;
       if (!f.type.empty()) {
         std::cerr << " " << f.type;
       }
-      std::cerr << "\n\t" << f.help;
+      std::cerr << "\n    \t" << f.help;
       if (!f.value.empty()) {
         auto quote = f.type == "string" ? "\"" : "";
         std::cerr << " (default " << quote << f.value << quote << ")";
       }
       std::cerr << "\n";
     }
-    return status;
   };
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (!arg.starts_with('-') || arg == "-" || arg == "--") {
       break;
     }
-    if (arg.starts_with("---")) {
-      std::cerr << "bad flag syntax: " << arg << "\n";
-      return usage(2);
-    }
+    const std::string orig = arg;
     arg.erase(0, arg.starts_with("--") ? 2 : 1);
+    if (arg.empty() || arg[0] == '-' || arg[0] == '=') {
+      std::string msg = "bad flag syntax: " + orig;
+      std::cerr << msg << "\n";
+      usage();
+      return fail(ErrorKind::kInvalid, std::move(msg), 2);
+    }
     auto eq = arg.find('=');
     auto name = arg.substr(0, eq);
     if (name == "help" || name == "h") {
-      return usage(0);
+      usage();
+      return fail(ErrorKind::kInvalid, "flag: help requested", 0);
     }
     if (!flags.contains(name)) {
-      std::cerr << "flag provided but not defined: -" << name << "\n";
-      return usage(2);
+      std::string msg = "flag provided but not defined: -" + name;
+      std::cerr << msg << "\n";
+      usage();
+      return fail(ErrorKind::kInvalid, std::move(msg), 2);
     }
     auto& f = flags.at(name);
     if (eq != arg.npos) {
@@ -244,14 +252,18 @@ std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* 
     } else if (++i < argc) {
       f.value = argv[i];
     } else {
-      std::cerr << "flag needs an argument: -" << name << "\n";
-      return usage(2);
+      std::string msg = "flag needs an argument: -" + name;
+      std::cerr << msg << "\n";
+      usage();
+      return fail(ErrorKind::kInvalid, std::move(msg), 2);
     }
     if (timeout != nullptr && name == "timeout") {
       auto parsed = parse_duration(f.value);
       if (!parsed) {
-        std::cerr << "invalid value \"" << f.value << "\" for flag -timeout: parse error\n";
-        return usage(2);
+        std::string msg = "invalid value \"" + f.value + "\" for flag -timeout: parse error";
+        std::cerr << msg << "\n";
+        usage();
+        return fail(ErrorKind::kInvalid, std::move(msg), 2);
       }
       *timeout = *parsed;
     }
@@ -262,8 +274,10 @@ std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* 
           !f.value.empty() && std::isspace(static_cast<unsigned char>(f.value.front())) != 0;
       (void)std::strtol(f.value.c_str(), &end, 0);
       if (has_space || errno != 0 || f.value.empty() || *end != '\0') {
-        std::cerr << "invalid value \"" << f.value << "\" for flag -" << name << ": parse error\n";
-        return usage(2);
+        std::string msg = "invalid value \"" + f.value + "\" for flag -" + name + ": parse error";
+        std::cerr << msg << "\n";
+        usage();
+        return fail(ErrorKind::kInvalid, std::move(msg), 2);
       }
     }
     if (f.type.empty()) {
@@ -274,9 +288,11 @@ std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* 
                  f.value == "False" || f.value == "FALSE") {
         f.value = "false";
       } else {
-        std::cerr << "invalid boolean value \"" << f.value << "\" for -" << name
-                  << ": parse error\n";
-        return usage(2);
+        std::string msg =
+            "invalid boolean value \"" + f.value + "\" for -" + name + ": parse error";
+        std::cerr << msg << "\n";
+        usage();
+        return fail(ErrorKind::kInvalid, std::move(msg), 2);
       }
     }
   }
@@ -284,8 +300,15 @@ std::optional<int> parse_args(int argc, char** argv, Flags& flags, nanoseconds* 
 }
 }  // namespace
 
-std::optional<int> parse_flags(int argc, char** argv, Flags& flags) {
+Result<void> parse_flags_checked(int argc, char** argv, Flags& flags) {
   return parse_args(argc, argv, flags, nullptr);
+}
+
+std::optional<int> parse_flags(int argc, char** argv, Flags& flags) {
+  if (auto res = parse_args(argc, argv, flags, nullptr); !res) {
+    return res.error().code;
+  }
+  return {};
 }
 
 std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds& timeout) {
@@ -295,6 +318,9 @@ std::optional<int> parse_flags(int argc, char** argv, Flags& flags, nanoseconds&
                                 flags.contains("input") ? "Timeout per operation attempt"
                                                         : "Operation timeout",
                                 "duration"});
-  return parse_args(argc, argv, flags, &timeout);
+  if (auto res = parse_args(argc, argv, flags, &timeout); !res) {
+    return res.error().code;
+  }
+  return {};
 }
 }  // namespace tiering::tools

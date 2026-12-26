@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "tiering/error.h"
+
 namespace tiering::tools {
 struct Flag {
   std::string value;
@@ -17,6 +19,9 @@ using Flags = std::map<std::string, Flag>;
 std::optional<int> parse_flags(int argc, char** argv, Flags& flags);
 std::optional<int> parse_flags(int argc, char** argv, Flags& flags,
                                std::chrono::nanoseconds& timeout);
+// Returns an error for help ("flag: help requested") and usage errors, matching Go's
+// flag.ContinueOnError.
+Result<void> parse_flags_checked(int argc, char** argv, Flags& flags);
 std::optional<std::chrono::nanoseconds> parse_duration(std::string_view value);
 std::string duration_text(std::chrono::nanoseconds value);
 }  // namespace tiering::tools

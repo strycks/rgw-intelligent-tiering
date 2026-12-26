@@ -96,12 +96,17 @@ TEST(Cli, MatchesGoGenFlagTerminationAndHelp) {
         run_sim({"gen", "--config", tiny, "--out-dir", dir.path().string(), "extra", "--bogus"});
     EXPECT_EQ(res.exit_code, 0) << res.stderr_text;
   }
+  const std::string expected_help =
+      "Usage of gen:\n"
+      "  -config string\n"
+      "    \tpath to synthetic trace config JSON\n"
+      "  -out-dir string\n"
+      "    \toutput directory for generated trace files\n"
+      "error: gen: flag: help requested\n";
   for (const std::string flag : {"-h", "--h", "--help", "-help", "-h=true"}) {
     const auto res = run_sim({"gen", flag});
     EXPECT_EQ(res.exit_code, 1);
-    EXPECT_NE(res.stderr_text.find("Usage of gen:"), std::string::npos) << res.stderr_text;
-    EXPECT_NE(res.stderr_text.find("error: gen: flag: help requested"), std::string::npos)
-        << res.stderr_text;
+    EXPECT_EQ(res.stderr_text, expected_help);
   }
   {
     const auto res = run_sim({"gen", "--bogus=x"});

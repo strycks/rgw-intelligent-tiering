@@ -8,7 +8,7 @@ target_include_directories(tiering_algo PUBLIC include)
 target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLIB OpenSSL::Crypto)
 
 add_executable(rgw-tiering-sim cmd/rgw-tiering-sim/main.cc)
-target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_options)
+target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_flags tiering_options)
 
 tiering_test(algo_test
              SOURCES tests/aggregate_test.cc tests/cli_test.cc tests/config_test.cc

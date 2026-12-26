@@ -36,6 +36,9 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_library(tiering_flags STATIC tools/flags.cc)
 target_link_libraries(tiering_flags PUBLIC tiering_core)
 target_include_directories(tiering_flags PUBLIC tools)
+tiering_test(flags_test SOURCES tests/flags_test.cc LIBS tiering_flags)
+target_compile_definitions(flags_test PRIVATE
+                           TIERING_CORE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 add_executable(rgw-tier-transition-cli tools/cli.cc)
 target_link_libraries(rgw-tier-transition-cli PRIVATE tiering_flags)
 add_test(NAME TransitionCli.OutputAndExitCodes

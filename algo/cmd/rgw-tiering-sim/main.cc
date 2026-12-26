@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include <algorithm>
-#include <cstddef>
-#include <expected>
 #include <iostream>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "flags.h"
 #include "tiering/algo/gen.h"
 #include "tiering/error.h"
 
@@ -18,83 +17,22 @@ void print_usage() {
             << "  gen      --config <synthetic.json> --out-dir <dir>\n";
 }
 
-void print_gen_usage() {
-  std::cerr << "Usage of gen:\n"
-            << "  -config string\n"
-            << "    \tpath to synthetic trace config JSON\n"
-            << "  -out-dir string\n"
-            << "    \toutput directory for generated trace files\n";
-}
-
 std::string flatten(std::string s) {
   std::replace(s.begin(), s.end(), '\n', ' ');
   return s;
 }
 
 tiering::Result<void> handle_gen(int argc, char** argv) {
-  std::string config_path;
-  std::string out_dir;
-
-  for (int i = 2; i < argc; ++i) {
-    const std::string_view arg(argv[i]);
-    // Follow Go's flag.FlagSet.parseOne order: stop at non-flag or "--", strip one or two
-    // dashes, validate syntax, split at '=', then match help or defined flags.
-    if (arg.size() < 2 || arg[0] != '-') {
-      break;
-    }
-    std::size_t num_minuses = 1;
-    if (arg[1] == '-') {
-      num_minuses = 2;
-      if (arg.size() == 2) {
-        break;
-      }
-    }
-    std::string_view name = arg.substr(num_minuses);
-    if (name.empty() || name[0] == '-' || name[0] == '=') {
-      const std::string msg = "bad flag syntax: " + std::string(arg);
-      std::cerr << msg << "\n";
-      print_gen_usage();
-      return tiering::fail(tiering::ErrorKind::kInvalid, msg);
-    }
-
-    bool has_value = false;
-    std::string_view value;
-    const std::size_t eq = name.find('=');
-    if (eq != std::string_view::npos) {
-      value = name.substr(eq + 1);
-      has_value = true;
-      name = name.substr(0, eq);
-    }
-
-    if (name == "h" || name == "help") {
-      print_gen_usage();
-      return tiering::fail(tiering::ErrorKind::kInvalid, "flag: help requested");
-    }
-
-    std::string* target = nullptr;
-    if (name == "config") {
-      target = &config_path;
-    } else if (name == "out-dir") {
-      target = &out_dir;
-    } else {
-      const std::string msg = "flag provided but not defined: -" + std::string(name);
-      std::cerr << msg << "\n";
-      print_gen_usage();
-      return tiering::fail(tiering::ErrorKind::kInvalid, msg);
-    }
-
-    if (has_value) {
-      *target = std::string(value);
-    } else if (i + 1 < argc) {
-      *target = argv[++i];
-    } else {
-      const std::string msg = "flag needs an argument: -" + std::string(name);
-      std::cerr << msg << "\n";
-      print_gen_usage();
-      return tiering::fail(tiering::ErrorKind::kInvalid, msg);
-    }
+  tiering::tools::Flags flags{
+      {"config", {"", "path to synthetic trace config JSON"}},
+      {"out-dir", {"", "output directory for generated trace files"}},
+  };
+  if (auto parsed = tiering::tools::parse_flags_checked(argc - 1, argv + 1, flags); !parsed) {
+    return parsed;
   }
 
+  const std::string& config_path = flags.at("config").value;
+  const std::string& out_dir = flags.at("out-dir").value;
   if (config_path.empty() || out_dir.empty()) {
     return tiering::fail(tiering::ErrorKind::kInvalid,
                          "both --config and --out-dir must be specified");
