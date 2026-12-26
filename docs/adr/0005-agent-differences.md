@@ -10,3 +10,10 @@ This can leave a key deferred past a shorter lease that the worker just wrote.
 After removing expired leases, C++ accepts updates to existing keys even when the cache
 remains full. It still rejects new keys until space is available. The cache stays bounded
 and a shortened lease takes effect immediately.
+
+## RPC cancellation during shutdown
+
+Go counts a canceled RPC as a breaker failure and records an unknown outcome for a canceled
+transition. In C++, when the client returns `kCancelled` on stop, the worker records neither a
+breaker result nor a transition outcome metric. A local shutdown gives no evidence about
+daemon health. The worker keeps the pending lease for a canceled transition.

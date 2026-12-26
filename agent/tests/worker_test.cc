@@ -17,12 +17,16 @@
 namespace tiering::agent::test {
 TEST(Worker, MatchesGoJobLines) {
   std::ifstream input(AGENT_FIXTURES "/jobs.jsonl");
-  for (const std::string path : {"dropped", "no_data", "bucket_deleted", "recalc", "k0",
-                                 "tombstone", "gc_wait", "gc", "defer_pending"}) {
+  for (const std::string path :
+       {"dropped", "no_data", "bucket_deleted", "recalc", "k0", "tombstone", "gc_wait", "gc",
+        "defer_pending", "transition", "resume"}) {
     SCOPED_TRACE(path);
     Env e;
+    if (path == "resume") {
+      e.pending();
+    }
     if (path != "no_data") {
-      e.count(4);
+      e.count(path == "transition" ? 1 : 4);
     }
     if (path == "dropped") {
       e.j.shard_version = 1;

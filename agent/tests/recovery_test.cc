@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <map>
 #include <string>
 
 #include "tiering/agent/worker.h"
+#include "tiering/clock.h"
 #include "tiering/error.h"
 #include "tiering/fake_pools.h"
+#include "tiering/tiering_state.h"
+#include "tiering/transition.h"
 #include "worker_env.h"
 
 namespace tiering::agent::test {
@@ -15,7 +19,22 @@ void prepare(Env& e, const std::string& path) {
   if (path == "no_data") {
     return;
   }
+  // Keep lease expiry within the same evaluation day as the uninterrupted run.
+  e.shared.day_seconds = 86400;
+  e.clock.set_wall(WallTime(100 * 86400s + 20s));
+  e.client.move = [&e](const TransitionRequest& req) {
+    // A successful move survives a failure to commit the new state.
+    e.client.object.storage_class = req.target_storage_class;
+    return TransitionResponse{Out::kCompleted, 0, {}, 0, req.job_id, {}};
+  };
   e.count(4);
+  if (path == "transition") {
+    e.count(1);
+  }
+  if (path == "resume") {
+    e.seed({3, 0.5, 100, -1, 4, false, PendingTransition{1, "COLD", "0123456789abcdef"}});
+    e.count(6);
+  }
   if (path == "k0") {
     e.seed({1, 2, 100, 103, 3, false, {}});
   }
@@ -82,6 +101,16 @@ void check_crashes(const std::string& path) {
     e.cache.erase(e.j.inflight_key());
     Worker restart(e.shared, e.resources());
     auto retry = restart.process(e.reserve());
+    if (retry.path == "defer_pending") {
+      EXPECT_EQ(retry.result, "deferred");
+      EXPECT_TRUE(e.has(99));
+      EXPECT_TRUE(e.current().pending);
+      e.clock.advance(e.cfg.lease() + 1ms);
+      retry = restart.process(e.reserve());
+      EXPECT_EQ(retry.path, "resume");
+      EXPECT_EQ(retry.transition_outcome, "ALREADY_IN_TARGET");
+      EXPECT_EQ(e.client.moves, 1);
+    }
     EXPECT_EQ(retry.result, "committed");
     for (auto pool : {FakePool::State, FakePool::Counter, FakePool::Schedule}) {
       EXPECT_EQ(contents(e, pool), contents(clean, pool));
@@ -90,8 +119,8 @@ void check_crashes(const std::string& path) {
   }
 }
 TEST(Recovery, RestartsAfterEachStoreWrite) {
-  for (const auto* path :
-       {"no_data", "bucket_deleted", "recalc", "k0", "gc_wait", "gc", "tombstone"}) {
+  for (const auto* path : {"no_data", "bucket_deleted", "recalc", "k0", "gc_wait", "gc",
+                           "tombstone", "transition", "resume"}) {
     check_crashes(path);
   }
 }

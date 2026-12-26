@@ -10,6 +10,7 @@
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "tiering/agent/closed_day.h"
 #include "tiering/agent/countersum.h"
@@ -69,7 +70,8 @@ std::uint64_t Worker::millis(WallTime now) {
 JobLog Worker::process(InflightSet::Reservation job, const std::stop_token& stop) {
   Task t(std::move(job), shared_.clock.steady_now());
   auto result = evaluate(t, stop);
-  return finish(t, result);
+  auto* claim = std::get_if<Claim>(&result);
+  return finish(t, claim ? execute(t, *claim, stop) : std::get<ResultCode>(result));
 }
 JobLog Worker::finish(Task& t, ResultCode code) {
   auto& l = t.log;
@@ -120,7 +122,7 @@ JobLog Worker::finish(Task& t, ResultCode code) {
   return std::move(l);
 }
 
-Worker::ResultCode Worker::evaluate(Task& t, const std::stop_token& stop) {
+Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
   const auto& j = t.job();
   auto& l = t.log;
   if (shared_.breaker.is_open()) {
@@ -231,7 +233,7 @@ bool Worker::accepts(const TransitionRequest& request, const TransitionResponse&
          (response.job_id.empty() && (response.outcome == TransitionOutcome::kOverloaded ||
                                       response.outcome == TransitionOutcome::kShuttingDown));
 }
-Worker::ResultCode Worker::discover(Task& t, const Snapshot& snap, const std::stop_token& stop) {
+Worker::Evaluation Worker::discover(Task& t, const Snapshot& snap, const std::stop_token& stop) {
   if (shared_.breaker.is_open()) {
     ++shared_.metrics.breaker_rejected;
     return t.drop("discover_breaker_open");
@@ -281,12 +283,12 @@ Worker::ResultCode Worker::discover(Task& t, const Snapshot& snap, const std::st
     return t.drop("discover_no_snapshot");
   }
   if (t.state.pending) {
-    return ResultCode::Deferred;
+    return resume(t, *snapshot);
   }
   return score(t, *snapshot);
 }
 
-Worker::ResultCode Worker::score(Task& t, const ObjectSnapshot& object) {
+Worker::Evaluation Worker::score(Task& t, const ObjectSnapshot& object) {
   auto& l = t.log;
   const auto& st = t.state;
   const auto& policy = shared_.config.policy;
@@ -310,7 +312,8 @@ Worker::ResultCode Worker::score(Task& t, const ObjectSnapshot& object) {
   if (decision->action == ActionType::kTransition) {
     l.path = "transition";
     l.target = decision->target;
-    return ResultCode::Deferred;
+    t.state = {st.generation, *value, l.today, -1, t.total, false, std::nullopt};
+    return Claim{object.mtime_ns, decision->want_tier, false};
   }
   l.path = "recalc";
   l.next_eval_day = decision->next_eval_day.value_or(-1);
@@ -358,13 +361,13 @@ Worker::Cas Worker::cas(Task& t, const TieringState* desired) {
   }
   return Cas::Applied;
 }
-Worker::ResultCode Worker::save(Task& t, const TieringState& next) {
+Worker::ResultCode Worker::save(Task& t, const TieringState& next, bool repair, bool hint) {
   auto result = cas(t, &next);
   if (result == Cas::Dropped) {
     return ResultCode::Dropped;
   }
   if (result == Cas::Conflict) {
-    return conflict(t);
+    return repair ? conflict(t) : ResultCode::Conflict;
   }
   if (hooks_.after_commit) {
     hooks_.after_commit();
@@ -372,7 +375,7 @@ Worker::ResultCode Worker::save(Task& t, const TieringState& next) {
   t.invalidate = true;
   t.log.gen_after = next.generation;
   t.log.next_eval_day = next.next_eval_day;
-  return schedule(t, next.next_eval_day);
+  return schedule(t, next.next_eval_day, hint);
 }
 Worker::ResultCode Worker::conflict(Task& t) {
   t.invalidate = true;

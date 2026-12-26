@@ -7,6 +7,7 @@
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "tiering/agent/config.h"
@@ -49,6 +50,7 @@ struct WorkerResources {
 };
 
 struct WorkerHooks {
+  std::function<void()> after_claim{};
   std::function<void()> after_commit{};
   std::function<void(const std::string&)> after_counters{};
 };
@@ -77,9 +79,20 @@ class Worker {
     std::optional<std::uint64_t> lease;
     ResultCode drop(std::string reason);
   };
-  ResultCode evaluate(Task& t, const std::stop_token& stop);
-  ResultCode discover(Task& t, const Snapshot& snap, const std::stop_token& stop);
-  ResultCode score(Task& t, const ObjectSnapshot& object);
+  struct Claim {
+    std::uint64_t mtime;
+    int want;
+    bool hint;
+  };
+  using Evaluation = std::variant<ResultCode, Claim>;
+  Evaluation resume(Task& t, const ObjectSnapshot& object);
+  ResultCode execute(Task& t, const Claim& claim, const std::stop_token& stop);
+  TransitionOutcome retry(const Task& t, std::uint64_t mtime, const std::stop_token& stop);
+  ResultCode commit(Task& t, TransitionOutcome outcome, int want, bool hint);
+  ResultCode defer(Task& t, TransitionOutcome outcome);
+  Evaluation evaluate(Task& t, const std::stop_token& stop);
+  Evaluation discover(Task& t, const Snapshot& snap, const std::stop_token& stop);
+  Evaluation score(Task& t, const ObjectSnapshot& object);
   ResultCode mark_deleted(Task& t);
   ResultCode tombstone(Task& t);
   ResultCode collect(Task& t, const Snapshot& snap);
@@ -90,7 +103,7 @@ class Worker {
   void remove_closed(Task& t);
   enum class Cas { Applied, Conflict, Dropped };
   Cas cas(Task& t, const TieringState* desired);
-  ResultCode save(Task& t, const TieringState& next);
+  ResultCode save(Task& t, const TieringState& next, bool repair = true, bool hint = false);
   std::string reason(std::string step, const Error& error);
   std::int64_t day(WallTime now) const;
   static std::uint64_t millis(WallTime now);

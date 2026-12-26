@@ -124,6 +124,12 @@ struct Env {
     auto bytes = raw().value_or("");
     return decode_tiering_state(std::as_bytes(std::span(bytes))).value();
   }
+  static PendingTransition claim(const TieringState& s) {
+    if (!s.pending) {
+      throw std::logic_error("missing claim");
+    }
+    return *s.pending;
+  }
   void dead(int n = 4, int next = 99) { seed({3, 0, 97, next, n, true, {}}); }
   void pending(std::uint64_t lease = 1, std::string target = "COLD") {
     seed({3, 0.5, 97, -1, 4, false,
