@@ -29,6 +29,41 @@ void expect_failure(const Result<T>& result, ErrorKind kind) {
 
 FakeAction lose_reply(std::size_t, const FakeCall&) { return FakeAction::LoseReply; }
 
+TEST(FakePools, RejectsEmptyDesiredStateBeforeCallingHooks) {
+  FakePools pools;
+  auto writer = pools.state();
+  expect_failure(writer->compare_and_swap("s", "k", "", ""), ErrorKind::kInvalid);
+  EXPECT_EQ(writer->faults.calls(FakeOp::Swap), 0U);
+  EXPECT_TRUE(pools.names(FakePool::State).empty());
+}
+
+TEST(FakePools, HooksCanRaceAnotherInstanceAndLoseAReply) {
+  FakePools pools;
+  auto writer = pools.state();
+  auto other = pools.state();
+  writer->faults.set_hook(
+      FakeOp::Swap, [&](std::size_t number, const FakeCall& call) -> Result<FakeAction> {
+        if (number == 1) {
+          EXPECT_TRUE(other->compare_and_swap(call.oid, call.key, "", "winner"));
+          return FakeAction::Proceed;
+        }
+        if (number == 2) {
+          return fail(ErrorKind::kTransient, "busy");
+        }
+        return FakeAction::LoseReply;
+      });
+  expect_failure(writer->compare_and_swap("o", "k", "", "v"), ErrorKind::kConflict);
+  expect_failure(writer->compare_and_swap("o", "k", "winner", "v"), ErrorKind::kTransient);
+  EXPECT_EQ(pools.get(FakePool::State, "o", "k"), "winner");
+  expect_failure(writer->compare_and_swap("o", "k", "winner", "v"), ErrorKind::kUnknownOutcome);
+  const auto current = other->read("o", "k");
+  ASSERT_TRUE(current);
+  EXPECT_EQ(*current, "v");
+  EXPECT_EQ(writer->faults.calls(FakeOp::Swap), 3U);
+  EXPECT_EQ(other->faults.calls(FakeOp::Swap), 1U);
+  EXPECT_EQ(pools.names(FakePool::State), std::vector<std::string>{"o"});
+}
+
 TEST(FakePools, InvalidAndEmptyRequestsDoNotReachHooks) {
   FakePools pools;
   auto state = pools.state();
@@ -106,6 +141,27 @@ TEST(FakePools, LostWriteRepliesStillApplyCreatesAndRemovals) {
   expect_failure(schedule->remove_object_if_version("o", page->version),
                  ErrorKind::kUnknownOutcome);
   EXPECT_TRUE(pools.names(FakePool::Schedule).empty());
+}
+
+TEST(FakePools, StatePageHookCanFailJustOneCall) {
+  FakePools pools;
+  auto state = pools.state();
+  pools.set(FakePool::State, "s", "b", "value");
+  state->faults.set_hook(FakeOp::Page,
+                         [](std::size_t number, const FakeCall& call) -> Result<FakeAction> {
+                           EXPECT_EQ(call.oid, "s");
+                           EXPECT_EQ(call.key, "a");
+                           EXPECT_EQ(call.max, 5U);
+                           if (number == 1) {
+                             return fail(ErrorKind::kTransient, "busy");
+                           }
+                           return FakeAction::Proceed;
+                         });
+  expect_failure(state->read_page("s", "a", 5), ErrorKind::kTransient);
+  auto page = state->read_page("s", "a", 5);
+  ASSERT_TRUE(page);
+  EXPECT_EQ(page->entries, (std::vector<KeyValue>{{"b", "value"}}));
+  EXPECT_EQ(state->faults.calls(FakeOp::Page), 2U);
 }
 
 TEST(FakePools, ScheduleHooksCanReenterAndRejectVersionedRemoval) {

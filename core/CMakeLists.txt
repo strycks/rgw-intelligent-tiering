@@ -24,3 +24,4 @@ target_compile_definitions(core_test PRIVATE
 add_library(tiering_fakes STATIC src/fake_pools.cc)
 target_link_libraries(tiering_fakes PUBLIC tiering_core)
 tiering_test(store_test SOURCES tests/store_test.cc tests/fake_pools_test.cc LIBS tiering_fakes)
+add_subdirectory(rados)

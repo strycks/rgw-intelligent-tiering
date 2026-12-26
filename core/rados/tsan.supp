@@ -1,0 +1,2 @@
+# The distribution's uninstrumented Ceph messenger hides its synchronization from TSan.
+race:libceph-common.so
