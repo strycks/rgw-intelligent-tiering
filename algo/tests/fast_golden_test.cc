@@ -73,12 +73,27 @@ void check_metrics(std::istream& input, const WindowMetrics& actual,
   EXPECT_EQ(separator, ';');
 }
 
+void compare_window(std::istream& input, const AlphaWindowTable& table,
+                    const std::vector<std::size_t>& indices, const WindowMetrics& exact) {
+  auto metrics = table.evaluate_window(indices);
+  EXPECT_FALSE(metrics.transitions);
+  check_metrics(input, metrics, table.tiers);
+  EXPECT_NEAR(metrics.total, exact.total, 1e-9 * exact.total);
+  EXPECT_NEAR(metrics.move, exact.move, 1e-9);
+  EXPECT_NEAR(metrics.storage, exact.storage, 1e-9 * exact.storage);
+  EXPECT_NEAR(metrics.access, exact.access, 1e-9 * exact.access);
+  EXPECT_EQ(metrics.cold_access_ratio, exact.cold_access_ratio);
+  EXPECT_EQ(metrics.mean_latency_ms, exact.mean_latency_ms);
+  EXPECT_EQ(metrics.tier_fraction, exact.tier_fraction);
+}
+
 // Go PCG(1234,5678). Each block has ten sparse objects and three overlapping
 // runs of descending thresholds. The first object reaches alpha on its first day.
 TEST(Fast, MatchesGoWindowMetrics) {
   auto model = load_cost_model(TIERING_ALGO_FIXTURE_DIR "/fast_cost.json");
   ASSERT_TRUE(model);
   std::ifstream exact(TIERING_ALGO_FIXTURE_DIR "/fast_exact.txt");
+  std::ifstream table(TIERING_ALGO_FIXTURE_DIR "/fast_table.txt");
   for (int i = 0; i < 210; ++i) {
     SCOPED_TRACE(i);
     std::size_t n = 0, initial = 0;
@@ -103,10 +118,19 @@ TEST(Fast, MatchesGoWindowMetrics) {
       }
     }
     const std::vector<double> grid{.05, alpha, 1., 2., 5.};
+    auto tables =
+        build_alpha_tables(data, *model, tiers, initial, alpha, grid, minimum, windows, 100000);
+    ASSERT_TRUE(tables);
+    std::int64_t train_pairs = 0, test_pairs = 0;
+    ASSERT_TRUE(table >> train_pairs >> test_pairs);
+    EXPECT_EQ(tables->train.n_pairs, train_pairs);
+    EXPECT_EQ(tables->test.n_pairs, test_pairs);
     for (std::size_t start = 0; start < 3; ++start) {
       std::vector<double> theta;
+      std::vector<std::size_t> indices;
       for (auto j = n - 1; j > 0; --j) {
-        theta.push_back(grid[start + j - 1]);
+        indices.push_back(start + j - 1);
+        theta.push_back(grid[indices.back()]);
       }
       auto result = evaluate(data, *model, tiers, initial, alpha, theta, minimum, windows);
       ASSERT_TRUE(result);
@@ -127,8 +151,11 @@ TEST(Fast, MatchesGoWindowMetrics) {
       ASSERT_TRUE(result->test.transitions);
       check_metrics(exact, result->train, tiers);
       check_metrics(exact, result->test, tiers);
+      compare_window(table, tables->train, indices, *train);
+      compare_window(table, tables->test, indices, *test);
     }
   }
+  EXPECT_TRUE((table >> std::ws).eof());
   EXPECT_TRUE((exact >> std::ws).eof());
 }
 

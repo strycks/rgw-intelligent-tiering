@@ -63,4 +63,46 @@ struct Evaluation {
 Result<Evaluation> evaluate(const Dataset& data, const CostModel& model,
                             std::span<const std::string> tiers, std::size_t initial, double alpha,
                             std::span<const double> theta, std::int64_t minimum, Windows windows);
+
+struct TransitionPair {
+  std::size_t previous, current;
+  bool initial;
+  std::size_t price_offset;
+};
+
+struct Costs {
+  double storage = 0, access = 0, latency = 0;
+};
+
+struct AlphaWindowTable {
+  std::vector<std::string> tiers;
+  std::size_t initial = 0;
+  Costs constant;
+  double constant_reads = 0;
+  std::vector<double> constant_cold;
+  // Tier-major, with an extra leading zero per row for half-open range sums.
+  std::vector<Costs> prefix;
+  std::vector<double> reads;
+  std::vector<std::int64_t> counts;
+  // One axis per threshold for two or three tiers. Wider policies index
+  // one flat move matrix per object size via TransitionPair::price_offset.
+  std::vector<double> moves;
+  std::vector<TransitionPair> pairs;
+  std::int64_t n_pairs = 0;
+
+  // Supply one descending grid index per tier boundary.
+  WindowMetrics evaluate_window(std::span<const std::size_t> indices) const;
+};
+
+struct AlphaTables {
+  AlphaWindowTable train, test;
+  double alpha;
+  std::int64_t minimum;
+  std::vector<double> grid;
+};
+Result<AlphaTables> build_alpha_tables(const Dataset& data, const CostModel& model,
+                                       std::span<const std::string> tiers, std::size_t initial,
+                                       double alpha, std::span<const double> grid,
+                                       std::int64_t minimum, Windows windows,
+                                       std::int64_t max_records);
 }  // namespace tiering::algo::fast

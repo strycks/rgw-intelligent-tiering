@@ -158,6 +158,8 @@ TEST(Fast, CandidateCostsRespectOptimalWindowBounds) {
     }
     const auto train = solve_dataset(data, *model, tiers, warmup, windows.split, 0);
     const auto test = solve_dataset(data, *model, tiers, windows.split, windows.end, 0);
+    auto tables = build_alpha_tables(data, *model, tiers, 0, alpha, grid, 0, windows, 100000);
+    ASSERT_TRUE(tables);
     auto check = [&](const std::vector<std::size_t>& indices) {
       std::vector<double> theta;
       theta.reserve(indices.size());
@@ -168,6 +170,8 @@ TEST(Fast, CandidateCostsRespectOptimalWindowBounds) {
       ASSERT_TRUE(exact);
       EXPECT_LE(train.total_cost, exact->train.total + 1e-9);
       EXPECT_LE(test.total_cost, exact->test.total + 1e-9);
+      EXPECT_LE(train.total_cost, tables->train.evaluate_window(indices).total + 1e-9);
+      EXPECT_LE(test.total_cost, tables->test.evaluate_window(indices).total + 1e-9);
     };
     for (std::size_t i = 0; i < grid.size(); ++i) {
       if (tiers.size() == 2) {
