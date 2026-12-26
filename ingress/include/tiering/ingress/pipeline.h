@@ -43,6 +43,8 @@ class BatchSink {
  public:
   virtual ~BatchSink() = default;
   virtual Result<void> flush_batch(DeltaBatch& batch, std::stop_token stop) = 0;
+  // Releases pending prepared-chunk gauge entries held while the worker was parked.
+  virtual void release_prepared_chunks() {}
 };
 
 enum class ShutdownState {

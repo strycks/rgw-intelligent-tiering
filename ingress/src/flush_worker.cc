@@ -56,6 +56,7 @@ void Manager::run_flush_worker(Worker& worker, const std::stop_token& stop) {
     }
 
     if (stop.stop_requested()) {
+      worker.sink->release_prepared_chunks();
       discard_batch(batch);
       drain_flush_queue();
       return;
@@ -81,6 +82,7 @@ void Manager::run_flush_worker(Worker& worker, const std::stop_token& stop) {
     park_cv.wait(park_lock, stop, [] { return false; });
 
     metrics_.add_gauge(Metric::kParkedWorkers, -1);
+    worker.sink->release_prepared_chunks();
     discard_batch(batch);
     drain_flush_queue();
     return;
