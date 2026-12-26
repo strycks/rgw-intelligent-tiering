@@ -40,6 +40,34 @@ struct TrackMove {
   ~TrackMove() = default;
 };
 
+TEST(BoundedQueue, BlockingPushPreservesRejectedItem) {
+  BoundedQueue<TrackMove> queue(1);
+  TrackMove item("retained");
+  const auto& moved = item.moved_from;
+  std::stop_source source;
+  source.request_stop();
+  EXPECT_EQ(queue.push(std::move(item), source.get_token()), PushStatus::kStopped);
+  EXPECT_FALSE(moved);
+  ASSERT_EQ(queue.push(TrackMove("first")), PushStatus::kAccepted);
+  std::jthread producer([&] { EXPECT_EQ(queue.push(TrackMove("second")), PushStatus::kAccepted); });
+  auto first = queue.try_pop();
+  if (!first) {
+    FAIL() << "expected an item";
+  }
+  EXPECT_EQ(first->value, "first");
+  producer.join();
+  queue.close();
+  TrackMove closed("closed");
+  const auto& closed_moved = closed.moved_from;
+  EXPECT_EQ(queue.push(std::move(closed)), PushStatus::kClosed);
+  EXPECT_FALSE(closed_moved);
+  auto second = queue.pop();
+  if (!second.item) {
+    FAIL() << "expected an item";
+  }
+  EXPECT_EQ(second.item->value, "second");
+}
+
 TEST(BoundedQueue, RejectsZeroCapacity) {
   EXPECT_THROW((BoundedQueue<int>(0)), std::invalid_argument);
 }

@@ -14,6 +14,8 @@
 
 namespace tiering {
 
+enum class PushStatus { kAccepted, kClosed, kStopped };
+
 enum class PopStatus {
   kItem,
   kClosed,
@@ -44,6 +46,23 @@ class BoundedQueue {
   BoundedQueue& operator=(const BoundedQueue&) = delete;
   BoundedQueue(BoundedQueue&&) = delete;
   BoundedQueue& operator=(BoundedQueue&&) = delete;
+
+  PushStatus push(T&& item, const std::stop_token& stop = {}) {
+    std::unique_lock lock(mutex_);
+    space_.wait(lock, stop, [this] { return closed_ || queue_.size() < capacity_; });
+    if (stop.stop_requested()) {
+      // Pass a wakeup on if cancellation raced with a pop.
+      space_.notify_one();
+      return PushStatus::kStopped;
+    }
+    if (closed_) {
+      return PushStatus::kClosed;
+    }
+    queue_.push_back(std::move(item));
+    lock.unlock();
+    not_empty_.notify_one();
+    return PushStatus::kAccepted;
+  }
 
   // Non-blocking push. Returns false without moving from `item` if the queue is full or closed.
   bool try_push(T&& item) {
@@ -79,6 +98,7 @@ class BoundedQueue {
     }
     T item = std::move(queue_.front());
     queue_.pop_front();
+    space_.notify_one();
     return item;
   }
 
@@ -110,6 +130,7 @@ class BoundedQueue {
       closed_ = true;
     }
     not_empty_.notify_all();
+    space_.notify_all();
   }
 
   bool is_closed() const {
@@ -137,6 +158,7 @@ class BoundedQueue {
     if (!queue_.empty()) {
       T item = std::move(queue_.front());
       queue_.pop_front();
+      space_.notify_one();
       return {.status = PopStatus::kItem, .item = std::move(item)};
     }
     if (closed_) {
@@ -148,6 +170,7 @@ class BoundedQueue {
   const std::size_t capacity_;
   mutable std::mutex mutex_;
   std::condition_variable_any not_empty_;
+  std::condition_variable_any space_;
   std::deque<T> queue_;
   bool closed_ = false;
 };
