@@ -14,11 +14,20 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .compare import run_compare
-from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, Config, ConfigError, load_config
+from .config import (
+    EXIT_CONDITION,
+    EXIT_OK,
+    EXIT_RUNTIME,
+    EXIT_USAGE,
+    Config,
+    ConfigError,
+    load_config,
+)
 from .export import ExportError, export_run
 from .pack import PackError, pack_run
 from .phases import Recorder
 from .runner import Runner
+from .wait import DefaultListingSampler, WaitConditionError, WaitRuntimeError, run_wait
 from .warp import Boto3S3Lister, WarpError, get_s3_credentials, run_get, run_put
 
 USAGE = """\
@@ -288,11 +297,60 @@ def _run_warp_get(
     return EXIT_OK
 
 
+def _run_wait(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parser = _ArgParser(err, "rgw-tiering-bench wait")
+    parser.add_argument("--config", default="bench.json")
+    parser.add_argument("--run", dest="run_id", default="")
+    parser.add_argument("--phase", default="")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    if not ns.run_id:
+        err.write("--run is required\n")
+        return EXIT_USAGE
+    if ns.phase not in ("settle", "resettle"):
+        err.write(f"--phase must be 'settle' or 'resettle', got {ns.phase!r}\n")
+        return EXIT_USAGE
+    try:
+        creds = get_s3_credentials()
+        cfg = load_config(ns.config)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    run_dir = Path(cfg.evidence_root) / ns.run_id
+    if ns.phase == "resettle" and _resolve_system(cfg, run_dir) == "lifecycle":
+        err.write("wait --phase resettle is not supported for system lifecycle (settle-only)\n")
+        return EXIT_USAGE
+    lister = Boto3S3Lister(
+        cfg.s3_endpoints[0], cfg.s3_region, creds.access_key_id, creds.secret_access_key
+    )
+    sampler = DefaultListingSampler(lister, cfg.bucket)
+    rec = Recorder(run_dir)
+    try:
+        run_wait(cfg, run_dir, rec, sampler, ns.phase, stop_event=stop_event)
+    except WaitConditionError as exc:
+        err.write(f"wait finished: {exc}\n")
+        return EXIT_CONDITION
+    except (WaitRuntimeError, OSError) as exc:
+        err.write(f"wait finished: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
 _HANDLERS: dict[str, Handler] = {
     "compare": _run_compare,
     "export": _run_export,
     "mark": _run_mark,
     "pack": _run_pack,
+    "wait": _run_wait,
     "warp get": _run_warp_get,
     "warp put": _run_warp_put,
 }
@@ -339,6 +397,8 @@ def run_cli(
             return _run_warp_put(rest, out, err, stop_event=stop_event)
         if subcmd == "warp get":
             return _run_warp_get(rest, out, err, stop_event=stop_event)
+        if subcmd == "wait":
+            return _run_wait(rest, out, err, stop_event=stop_event)
         try:
             return handler(rest, out, err)
         except KeyboardInterrupt:
