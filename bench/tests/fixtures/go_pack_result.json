@@ -1,0 +1,10 @@
+{
+  "archive_name": "RUN_GOLDEN.tar.gz",
+  "members": [
+    "RUN_GOLDEN/manifest.json",
+    "RUN_GOLDEN/warp/",
+    "RUN_GOLDEN/warp/put/",
+    "RUN_GOLDEN/warp/put/warp-put.csv.zst"
+  ],
+  "stderr": "warp/put/warp-put.csv.zst:exempt:warp benchdata"
+}
