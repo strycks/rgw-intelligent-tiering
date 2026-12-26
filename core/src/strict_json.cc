@@ -16,7 +16,7 @@
 
 namespace tiering {
 
-Result<nlohmann::json> parse_strict_json(std::string_view text) {
+Result<nlohmann::json> parse_strict_json(std::string_view text, bool allow_null) {
   using Event = nlohmann::json::parse_event_t;
   struct Frame {
     bool is_object = false;
@@ -74,7 +74,7 @@ Result<nlohmann::json> parse_strict_json(std::string_view text) {
         problem = std::format("duplicate field \"{}\"", current_path());
       }
     } else if (event == Event::value) {
-      if (parsed.is_null() && problem.empty()) {
+      if (!allow_null && parsed.is_null() && problem.empty()) {
         problem = stack.empty()
                       ? "null is not allowed"
                       : std::format("null is not allowed in field \"{}\"", current_path());

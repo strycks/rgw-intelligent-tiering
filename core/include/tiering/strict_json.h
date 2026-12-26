@@ -18,8 +18,9 @@
 // a default in place.
 namespace tiering {
 
-// Parses exactly one JSON object. Trailing data, duplicate keys and null values are errors.
-Result<nlohmann::json> parse_strict_json(std::string_view text);
+// Parses exactly one JSON object. Trailing data and duplicate keys are errors. Null values are
+// errors too unless `allow_null` is true; the caller then checks which fields may be null.
+Result<nlohmann::json> parse_strict_json(std::string_view text, bool allow_null = false);
 
 namespace json_detail {
 
@@ -79,7 +80,14 @@ bool convert(const nlohmann::json& value, T& out) {
     if (!value.is_number()) {
       return false;
     }
-    out = value.get<double>();
+    // nlohmann::json stores -0 as signed integer 0 and +0 as unsigned integer 0, and
+    // is_number_integer() is true for both.
+    if (value.is_number_integer() && !value.is_number_unsigned() &&
+        value.get<std::int64_t>() == 0) {
+      out = -0.0;
+    } else {
+      out = value.get<double>();
+    }
   } else if constexpr (IsOptional<T>::value) {
     typename T::value_type inner{};
     if (!convert(value, inner)) {

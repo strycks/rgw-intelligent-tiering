@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <map>
@@ -133,6 +134,39 @@ TEST(JsonFields, RejectsIntegersThatDoNotFit) {
   EXPECT_TRUE(rejects("true", int{}));
   EXPECT_FALSE(rejects("18446744073709551615", std::uint64_t{}));
   EXPECT_FALSE(rejects("-9223372036854775808", std::int64_t{}));
+}
+
+TEST(StrictJson, AllowsNullOnlyWhenRequested) {
+  expect_invalid(parse_strict_json(R"({"a":null})"));
+  const auto doc = parse_strict_json(R"({"a":null,"b":[1,null]})", /*allow_null=*/true);
+  ASSERT_TRUE(doc.has_value());
+  EXPECT_TRUE(doc->at("a").is_null());
+  expect_invalid(parse_strict_json("null", /*allow_null=*/true));
+  expect_invalid(parse_strict_json(R"({"a":null,"a":1})", /*allow_null=*/true));
+}
+
+TEST(JsonFields, PreservesNegativeZeroForDouble) {
+  const auto doc = parse_strict_json(R"({"nz_int":-0,"nz_flt":-0.0,"pz_int":0,"pz_flt":0.0})");
+  ASSERT_TRUE(doc.has_value());
+  double nz_int = 0.0;
+  double nz_flt = 0.0;
+  double pz_int = -1.0;
+  double pz_flt = -1.0;
+  ASSERT_TRUE(JsonFields(*doc)
+                  .required("nz_int", nz_int)
+                  .required("nz_flt", nz_flt)
+                  .required("pz_int", pz_int)
+                  .required("pz_flt", pz_flt)
+                  .finish()
+                  .has_value());
+  EXPECT_EQ(nz_int, 0.0);
+  EXPECT_TRUE(std::signbit(nz_int));
+  EXPECT_EQ(nz_flt, 0.0);
+  EXPECT_TRUE(std::signbit(nz_flt));
+  EXPECT_EQ(pz_int, 0.0);
+  EXPECT_FALSE(std::signbit(pz_int));
+  EXPECT_EQ(pz_flt, 0.0);
+  EXPECT_FALSE(std::signbit(pz_flt));
 }
 
 }  // namespace
