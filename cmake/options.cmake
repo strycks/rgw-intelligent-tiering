@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Compile options shared by every target, through the tiering_options interface library.
 set(TIERING_SANITIZE "" CACHE STRING "Sanitizers to enable, for example address,undefined")
+option(TIERING_FAULT_HOOKS "Compile in agent fault injection hooks" OFF)
 
 add_library(tiering_options INTERFACE)
 target_compile_options(tiering_options INTERFACE
