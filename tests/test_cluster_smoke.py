@@ -4,10 +4,9 @@
 import uuid
 
 
-def test_object_survives_put_and_get(s3):
-    bucket = f"smoke-{uuid.uuid4().hex[:12]}"
+def test_object_survives_put_and_get(s3, bucket_factory):
+    bucket, _ = bucket_factory()
     body = uuid.uuid4().bytes * 512
-    s3.create_bucket(Bucket=bucket)
 
     s3.put_object(Bucket=bucket, Key="object", Body=body)
 
