@@ -1,0 +1,34 @@
+# RGW transition daemon
+
+The daemon accepts one binary DISCOVER or TRANSITION request per Unix socket
+connection. It uses the RGW storage abstraction layer to check the object head
+and move data. The optional bucket index point lookup reads OMAP and falls
+back to an ordered listing when the result is ambiguous.
+
+## Build
+
+The repository presets build the Ceph-independent library and GoogleTest suites.
+For the executable, prepare the Ceph v21.2.2 container and build tree using
+the [Ceph build scripts](../tools/ceph/). From this repository run
+
+```sh
+tools/ceph/build-transitiond.sh
+```
+
+The executable is in `$CEPH_ROOT/build/bin`. Run it with the matching Ceph
+libraries and RGW release. The daemon requires at least 21.2.1 because older
+versions can report success after losing the final ID tag comparison.
+
+## Run
+
+Copy [the example](config.example.json) to a private directory. Set the Ceph
+identity, keyring and configuration paths, allowed placements and storage
+classes, and create the socket and lock directory with appropriate permissions.
+
+```sh
+rgw-tier-transitiond --config /absolute/path/to/config.json
+```
+
+Wait for the JSON ready event on stdout before connecting. Send SIGTERM for a
+graceful shutdown. Active operations can finish during the configured grace
+period. Revalidate ambiguous results with DISCOVER before retrying.

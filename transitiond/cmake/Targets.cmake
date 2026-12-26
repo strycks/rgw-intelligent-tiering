@@ -23,3 +23,10 @@ add_library(transitiond-common STATIC EXCLUDE_FROM_ALL
   ${daemon}/inflight.cc ${daemon}/json_line.cc ${daemon}/log_sink.cc
   ${daemon}/metrics.cc ${daemon}/protocol.cc ${daemon}/signals.cc ${daemon}/socket_io.cc)
 use_rgw(transitiond-common)
+
+set(daemon_sources
+  ${daemon}/main.cc ${daemon}/sal_driver.cc ${daemon}/sal_index.cc
+  ${daemon}/sal_head.cc ${daemon}/discover.cc ${daemon}/transition.cc)
+add_executable(rgw-tier-transitiond EXCLUDE_FROM_ALL ${daemon_sources})
+target_link_libraries(rgw-tier-transitiond PRIVATE transitiond-common)
+use_rgw(rgw-tier-transitiond)

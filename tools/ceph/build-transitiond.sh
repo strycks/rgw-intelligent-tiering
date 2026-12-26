@@ -11,4 +11,4 @@ docker run --rm --init -u "$(id -u):$(id -g)" \
     trap "cmake -S src -B build -U CMAKE_PROJECT_ceph_INCLUDE" EXIT
     cmake -S src -B build -DCMAKE_PROJECT_ceph_INCLUDE=/transitiond/cmake/InjectIntoCeph.cmake
     ninja -C build -j4 "$@"
-  ' bash "${@:-transitiond-common}"
+  ' bash "${@:-rgw-tier-transitiond}"

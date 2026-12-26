@@ -1,0 +1,11 @@
+transitiond/daemon/sal_driver.cc adapts code from Ceph.
+
+The zonegroup lifecycle check comes from zonegroup_lc_check() in
+src/rgw/rgw_lc.cc (v18.2.5).
+Copyright (c) 2004-2010 Sage Weil <sage@newdream.net> and the Ceph contributors.
+Licensed under LGPL-2.1 or LGPL-3.
+
+The RGW driver initialization and shutdown sequence follows
+src/rgw/radosgw-admin/radosgw-admin.cc (v21.2.2).
+Copyright (C) 2025 IBM
+See Ceph's COPYING and COPYING-LGPL2.1 for licensing terms.
