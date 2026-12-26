@@ -80,6 +80,7 @@ TEST(GoMath, MatchesGoLogExpAndLgammaGoldenVectorsBitForBit) {
   ASSERT_TRUE(in.is_open()) << "failed to open fixture: " << path;
 
   std::size_t log_count = 0;
+  std::size_t log1p_count = 0;
   std::size_t exp_count = 0;
   std::size_t lgamma_count = 0;
   std::string line;
@@ -97,6 +98,11 @@ TEST(GoMath, MatchesGoLogExpAndLgammaGoldenVectorsBitForBit) {
       ASSERT_TRUE(ss >> std::hex >> x_b >> expected_b) << line;
       EXPECT_EQ(to_bits(go_log(from_bits(x_b))), expected_b) << "log mismatch on line: " << line;
       ++log_count;
+    } else if (kind == 'P') {
+      std::uint64_t x = 0, expected = 0;
+      ASSERT_TRUE(ss >> std::hex >> x >> expected) << line;
+      EXPECT_EQ(to_bits(go_log1p(from_bits(x))), expected) << line;
+      ++log1p_count;
     } else if (kind == 'X') {
       std::uint64_t x_b = 0;
       std::uint64_t expected_b = 0;
@@ -118,6 +124,7 @@ TEST(GoMath, MatchesGoLogExpAndLgammaGoldenVectorsBitForBit) {
   }
 
   EXPECT_GT(log_count, 0U);
+  EXPECT_GE(log1p_count, 179U);
   EXPECT_GT(exp_count, 0U);
   EXPECT_GT(lgamma_count, 0U);
 }

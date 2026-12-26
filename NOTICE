@@ -27,6 +27,7 @@ Adapted from the Go standard library (go1.26.6, linux/amd64):
   - src/math/sin.go
   - src/math/lgamma.go
   - src/math/log.go and src/math/log_amd64.s
+  - src/math/log1p.go (FreeBSD s_log1p.c, SunPro notice below)
   - src/math/exp_amd64.s
 
 Copyright 2009 The Go Authors. All rights reserved.

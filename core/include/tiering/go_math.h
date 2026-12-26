@@ -16,6 +16,9 @@ double go_pow(double x, double y) noexcept;
 // Computes ln(x) matching Go's math.Log (go1.26.6, linux/amd64) bit for bit.
 double go_log(double x) noexcept;
 
+// Computes ln(1+x) with Go math.Log1p rounding, including near zero.
+double go_log1p(double x) noexcept;
+
 // Computes e**x matching Go's math.Exp (go1.26.6, linux/amd64 with AVX+FMA) bit for bit.
 double go_exp(double x) noexcept;
 

@@ -13,6 +13,7 @@
 #include "tiering/algo/config.h"
 #include "tiering/algo/cost.h"
 #include "tiering/error.h"
+#include "tiering/policy.h"
 
 namespace tiering::algo::fast {
 
@@ -106,4 +107,8 @@ Result<AlphaTables> build_alpha_tables(const Dataset& data, const CostModel& mod
                                        double alpha, std::span<const double> grid,
                                        std::int64_t minimum, Windows windows,
                                        std::int64_t max_records);
+
+Result<std::vector<double>> build_theta_grid(const ThetaGridConfig& config, const Policy& policy);
+Result<OutOfRangeStats> count_out_of_range(const Dataset& data, double alpha, double min,
+                                           double max, std::int64_t minimum, Windows windows);
 }  // namespace tiering::algo::fast

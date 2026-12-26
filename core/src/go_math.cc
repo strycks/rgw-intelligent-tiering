@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Adapted from Go's standard library (go1.26.6, linux/amd64): math/pow.go, frexp.go, ldexp.go,
-// modf.go, mod.go, sin.go, lgamma.go, log_amd64.s and exp_amd64.s.
+// modf.go, mod.go, sin.go, lgamma.go, log1p.go, log_amd64.s and exp_amd64.s.
 // See NOTICE for the Go, SunPro, Cephes and SLEEF notices.
 //
 // Copyright 2009, 2010, 2011 The Go Authors. All rights reserved.
@@ -29,6 +29,16 @@ constexpr double kPi = std::bit_cast<double>(std::uint64_t{0x400921fb54442d18ULL
 constexpr double kGoNaN = std::bit_cast<double>(std::uint64_t{0x7ff8000000000001ULL});
 
 constexpr double from_bits(std::uint64_t bits) noexcept { return std::bit_cast<double>(bits); }
+
+constexpr double kLogLn2Hi = from_bits(0x3fe62e42fee00000ULL);
+constexpr double kLogLn2Lo = from_bits(0x3dea39ef35793c76ULL);
+constexpr double kL1 = from_bits(0x3fe5555555555593ULL);
+constexpr double kL2 = from_bits(0x3fd999999997fa04ULL);
+constexpr double kL3 = from_bits(0x3fd2492494229359ULL);
+constexpr double kL4 = from_bits(0x3fcc71c51d8e78afULL);
+constexpr double kL5 = from_bits(0x3fc7466496cb03deULL);
+constexpr double kL6 = from_bits(0x3fc39a09d078c69fULL);
+constexpr double kL7 = from_bits(0x3fc2f112df3e5244ULL);
 
 struct Normalized {
   double value;
@@ -342,18 +352,62 @@ constexpr std::array<double, 7> kLgamW = {
 
 }  // namespace
 
+// Reduce 1+x to 2^k*(1+f), retaining the rounding error of the addition.
+// Go's log1p uses a nested polynomial, unlike the split polynomial in go_log.
+double go_log1p(double x) noexcept {
+  if (x < -1 || std::isnan(x)) {
+    return kGoNaN;
+  }
+  if (x == -1) {
+    return -std::numeric_limits<double>::infinity();
+  }
+  if (std::isinf(x)) {
+    return x;
+  }
+  if (std::abs(x) < 0x1p-29) {
+    return std::abs(x) < 0x1p-54 ? x : x - x * x * .5;
+  }
+  double f = x, correction = 0;
+  int k = 0;
+  bool tiny = false;
+  if (x <= -0.2928932188134524755992 || x >= 0.4142135623730950488017) {
+    double u = x < kTwoTo53 ? 1 + x : x;
+    auto bits = std::bit_cast<std::uint64_t>(u);
+    k = static_cast<int>(bits >> kShift) - kBias;
+    if (x < kTwoTo53) {
+      correction = (k > 0 ? 1 - (u - x) : x - (u - 1)) / u;
+    }
+    auto mantissa = bits & 0x000fffffffffffffULL;
+    if (mantissa < 0x0006a09e667f3bcdULL) {
+      f = from_bits(mantissa | 0x3ff0000000000000ULL) - 1;
+      tiny = mantissa == 0;
+    } else {
+      ++k;
+      f = from_bits(mantissa | 0x3fe0000000000000ULL) - 1;
+      tiny = mantissa > 0x000ffffffffffffcULL;
+    }
+  }
+  const double half = .5 * f * f;
+  const double tail = k * kLogLn2Lo + correction;
+  if (tiny) {
+    if (f == 0) {
+      return k * kLogLn2Hi + tail;
+    }
+    const double r = half * (1 - (2.0 / 3) * f);
+    return k == 0 ? f - r : k * kLogLn2Hi - ((r - tail) - f);
+  }
+  const double s = f / (2 + f);
+  const double z = s * s;
+  const double r = z * (kL1 + z * (kL2 + z * (kL3 + z * (kL4 + z * (kL5 + z * (kL6 + z * kL7))))));
+  if (k == 0) {
+    return f - (half - s * (half + r));
+  }
+  return k * kLogLn2Hi - ((half - (s * (half + r) + tail)) - f);
+}
+
 // Mirrors Go's math/log_amd64.s, including treating subnormal exponents directly as biased 0
 // without normalizing first, so results match Go on linux/amd64 bit for bit.
 double go_log(double x) noexcept {
-  constexpr double kLogLn2Hi = from_bits(0x3fe62e42fee00000ULL);
-  constexpr double kLogLn2Lo = from_bits(0x3dea39ef35793c76ULL);
-  constexpr double kL1 = from_bits(0x3fe5555555555593ULL);
-  constexpr double kL2 = from_bits(0x3fd999999997fa04ULL);
-  constexpr double kL3 = from_bits(0x3fd2492494229359ULL);
-  constexpr double kL4 = from_bits(0x3fcc71c51d8e78afULL);
-  constexpr double kL5 = from_bits(0x3fc7466496cb03deULL);
-  constexpr double kL6 = from_bits(0x3fc39a09d078c69fULL);
-  constexpr double kL7 = from_bits(0x3fc2f112df3e5244ULL);
   constexpr double kHSqrt2 = from_bits(0x3fe6a09e667f3bcdULL);
 
   const std::uint64_t bits = std::bit_cast<std::uint64_t>(x);
