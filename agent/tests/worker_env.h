@@ -72,8 +72,8 @@ struct Env {
   PendingCache cache;
   ControlCache controls;
   Backoff delay{1s, 2s, [] { return 0.; }};
-  Breaker breaker{3, delay, clock, metrics};
-  Holdoff holdoff{100, delay, clock, metrics};
+  Breaker breaker;
+  Holdoff holdoff;
   std::vector<JobLog> logs;
   WorkerShared shared{cfg,
                       60,
@@ -103,7 +103,9 @@ struct Env {
   FakeFaults& control = static_cast<FakeStore<ControlStore>&>(*stores.control).faults;
   WorkerHooks hooks;
   std::optional<Worker> worker;
-  Env() {
+  explicit Env(bool guards = true)
+      : breaker(guards ? 3 : 0, delay, clock, metrics),
+        holdoff(guards ? 100U : 0U, delay, clock, metrics) {
     cfg.policy = {0.5, {{"STANDARD", {}, 1}, {"COLD", {}, 0.25}, {"GLACIER", {}, 0}}, 0, 1, 3650};
     cfg.close_grace_ms = 10000;
     cfg.gc_spread_days = 1;

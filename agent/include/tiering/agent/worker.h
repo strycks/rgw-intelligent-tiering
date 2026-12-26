@@ -55,10 +55,14 @@ struct WorkerHooks {
   std::function<void(const std::string&)> after_counters{};
 };
 
+class TransitionLane;
 class Worker {
+  friend class TransitionLane;
+
  public:
   Worker(WorkerShared& shared, WorkerResources resources, WorkerHooks hooks = {})
       : shared_(shared), stores_(std::move(resources)), hooks_(std::move(hooks)) {}
+  void handle(InflightSet::Reservation job, TransitionLane& lane, const std::stop_token& stop = {});
   JobLog process(InflightSet::Reservation job, const std::stop_token& stop = {});
 
  private:

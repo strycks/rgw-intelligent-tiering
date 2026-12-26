@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstdint>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -12,7 +11,6 @@
 #include "tiering/clock.h"
 #include "tiering/error.h"
 #include "tiering/fake_pools.h"
-#include "tiering/tiering_state.h"
 #include "worker_env.h"
 
 namespace tiering::agent::test {
@@ -59,7 +57,10 @@ TEST(Transition, CommitsOrDefersByOutcome) {
     Env e;
     moving(e);
     std::vector<std::string> order;
-    e.hooks.after_claim = [&] { order.emplace_back("claim"); };
+    e.hooks.after_claim = [&] {
+      order.emplace_back("claim");
+      e.cache.put(e.j.inflight_key(), 9620000, 6020000);
+    };
     e.hooks.after_commit = [&] { order.emplace_back("commit"); };
     e.schedule.set_hook(FakeOp::Insert, [&](auto, const auto&) {
       order.emplace_back("insert");

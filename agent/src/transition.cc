@@ -4,9 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <optional>
 #include <stop_token>
-#include <utility>
 
 #include "tiering/agent/dispatch.h"
 #include "tiering/agent/job.h"

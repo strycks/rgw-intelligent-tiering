@@ -182,10 +182,13 @@ TEST(Worker, ActiveLeaseThenCacheAvoidReadsUntilExpiry) {
   EXPECT_EQ(e.metrics.pending_cache_hit, 1U);
   EXPECT_EQ(e.client.discoveries, 0);
   EXPECT_TRUE(e.has(99));
+  e.j.key = "other";
+  EXPECT_EQ(e.run().path, "no_data");
+  e.j.key = "key";
   e.clock.advance(100ms);
   e.client.object.storage_class = "COLD";
   EXPECT_EQ(e.run().path, "resume");
-  EXPECT_EQ(e.counters.calls(FakeOp::Read), 2U);
+  EXPECT_EQ(e.counters.calls(FakeOp::Read), 4U);
 }
 TEST(Worker, ConflictRepairsWinnerOnlyAfterSuccessfulInsert) {
   for (auto error : {ErrorKind::kTransient, ErrorKind::kUnknownOutcome, ErrorKind::kConflict}) {
@@ -304,6 +307,23 @@ TEST(Worker, DiscoverErrorsTripOncePerCallAndTruncateUtf8) {
   }
   EXPECT_EQ(e.run().drop_reason, "discover_breaker_open");
   EXPECT_EQ(e.client.discoveries, 3);
+}
+TEST(Worker, ManualDiscoveryReportsErrorsWithGuardsDisabled) {
+  Env e(false);
+  e.count(4);
+  e.j.day = -1;
+  e.client.lookup = [](const auto&) -> Result<TransitionResponse> {
+    return fail(ErrorKind::kTransient, "transitiond dial timeout");
+  };
+  for (int i = 0; i < 4; ++i) {
+    auto l = e.run();
+    EXPECT_EQ(l.drop_reason, "discover_rpc");
+    EXPECT_EQ(l.drop_detail, "transitiond dial timeout");
+  }
+  EXPECT_EQ(e.holdoff.size(), 0U);
+  EXPECT_FALSE(e.breaker.is_open());
+  e.client.lookup = {};
+  EXPECT_EQ(e.run().result, "committed");
 }
 TEST(Worker, ClassifiesDiscoverRepliesAndMismatches) {
   for (auto out : {Out::kOverloaded, Out::kShuttingDown, Out::kDiscovered, Out::kNotFound,
