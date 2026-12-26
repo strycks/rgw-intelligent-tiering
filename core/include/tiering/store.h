@@ -22,11 +22,14 @@
 // - Keys and values are raw bytes in std::string.
 // - Each call is one RADOS operation. It applies completely or not at all.
 // - A missing object reads as empty; removing a missing object succeeds.
+// - In a compare, an empty `expected` matches a key that is absent or has an empty value, because
+//   RADOS does not tell them apart. No component stores empty values, so for valid data it means
+//   "absent".
 // - A write that timed out reports kUnknownOutcome, never kTransient.
 // - Calls block for at most the configured RADOS timeout. Callers check their stop token in
-// between.
+//   between.
 // - An instance belongs to one thread, because librados keeps the last read version per I/O
-// context.
+//   context.
 namespace tiering {
 
 struct KeyValue {
@@ -66,8 +69,9 @@ class StateStore : public ObjectLister {
   virtual Result<Page<KeyValue>> read_page(std::string_view oid, std::string_view start_after,
                                            std::size_t max) = 0;
 
-  // An empty `expected` means the key must be absent, and creates the object if needed. A different
-  // stored value gives kConflict; a missing object with a non-empty `expected` gives kNotFound.
+  // An empty `expected` also creates the object if needed. A different stored value gives
+  // kConflict; a missing object with a non-empty `expected` gives kNotFound. `desired` must not be
+  // empty.
   virtual Result<void> compare_and_swap(std::string_view oid, std::string_view key,
                                         std::string_view expected, std::string_view desired) = 0;
   // `expected` must not be empty. Fails like compare_and_swap.
@@ -102,7 +106,7 @@ class CounterStore : public ObjectLister {
 
   struct Update {
     std::string key;
-    std::string expected;  // Empty means the key must be absent.
+    std::string expected;
     std::int64_t total = 0;
   };
   // Creates the object if needed. Applies all updates, or none with kConflict.
