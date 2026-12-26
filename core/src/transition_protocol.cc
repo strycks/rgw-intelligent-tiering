@@ -115,12 +115,12 @@ void append_lp(std::vector<std::byte>& out, std::string_view s) {
 
 Result<std::string> read_lp(std::span<const std::byte> payload, std::size_t& offset) {
   if (payload.size() - offset < 4) {
-    return fail(ErrorKind::kInvalid, "truncated length prefix in transition payload");
+    return fail(ErrorKind::kInvalid, "insufficient bytes for length prefix");
   }
   const std::uint32_t len = read_u32_be(payload.subspan(offset, 4));
   offset += 4;
   if (static_cast<std::size_t>(len) > payload.size() - offset) {
-    return fail(ErrorKind::kInvalid, "length prefix exceeds remaining transition payload");
+    return fail(ErrorKind::kInvalid, "length prefix exceeds remaining payload slice");
   }
   std::string out;
   out.reserve(len);
@@ -162,7 +162,7 @@ Result<void> validate_request(TransitionOp op, const TransitionRequest& req) {
     case TransitionOp::kTransition:
       if (req.target_storage_class.empty() || req.target_storage_class.size() > 128 ||
           !is_printable_ascii_no_space(req.target_storage_class)) {
-        return fail(ErrorKind::kInvalid, "invalid transition target_storage_class");
+        return fail(ErrorKind::kInvalid, "transition request has invalid target_storage_class");
       }
       return {};
   }
@@ -246,31 +246,31 @@ Result<std::string> canonical_inflight_key(std::string_view tenant,
 
 Result<TransitionHeader> decode_transition_header(std::span<const std::byte> data) {
   if (data.size() < kTransitionHeaderSize) {
-    return fail(ErrorKind::kInvalid, "transition frame shorter than 12 bytes");
+    return fail(ErrorKind::kInvalid, "truncated frame");
   }
   for (std::size_t i = 0; i < kTransitionMagic.size(); ++i) {
     if (std::to_integer<std::uint8_t>(data[i]) != kTransitionMagic[i]) {
-      return fail(ErrorKind::kInvalid, "invalid transition magic");
+      return fail(ErrorKind::kInvalid, "invalid magic (expected RGWT)");
     }
   }
   const auto version = std::to_integer<std::uint8_t>(data[4]);
   if (version != kTransitionVersion) {
-    return fail(ErrorKind::kInvalid, "unsupported transition wire version");
+    return fail(ErrorKind::kInvalid, "invalid wire version");
   }
   const auto msg_type = std::to_integer<std::uint8_t>(data[5]);
   if (msg_type != kTransitionMsgDiscover && msg_type != kTransitionMsgTransition &&
       msg_type != kTransitionMsgResponse) {
-    return fail(ErrorKind::kInvalid, "invalid transition message type");
+    return fail(ErrorKind::kInvalid, "invalid message type");
   }
   if (read_u16_be(data.subspan(6, 2)) != 0) {
-    return fail(ErrorKind::kInvalid, "non-zero reserved field in transition header");
+    return fail(ErrorKind::kInvalid, "reserved field is non-zero");
   }
   const std::uint32_t payload_len = read_u32_be(data.subspan(8, 4));
   const std::size_t max_payload = (msg_type == kTransitionMsgResponse)
                                       ? kTransitionMaxResponsePayload
                                       : kTransitionMaxRequestPayload;
   if (static_cast<std::size_t>(payload_len) > max_payload) {
-    return fail(ErrorKind::kInvalid, "transition payload exceeds maximum length");
+    return fail(ErrorKind::kInvalid, "payload exceeds maximum permitted size");
   }
   return TransitionHeader{
       .version = version,
@@ -358,29 +358,22 @@ Result<DecodedTransitionRequest> decode_transition_request(std::span<const std::
     return std::unexpected(target_storage_class.error());
   }
   if (payload.size() - offset < 9) {
-    return fail(ErrorKind::kInvalid, "truncated request flags or expected_mtime_ns");
+    return fail(ErrorKind::kInvalid, "insufficient bytes for flags and expected_mtime_ns");
   }
   const auto flags = std::to_integer<std::uint8_t>(payload[offset++]);
   const std::uint64_t expected_mtime = read_u64_be(payload.subspan(offset, 8));
   offset += 8;
   if (offset != payload.size()) {
-    return fail(ErrorKind::kInvalid, "trailing bytes in request payload");
-  }
-
-  if ((flags & static_cast<std::uint8_t>(~kTransitionReqFlagHasExpectedMtime)) != 0) {
-    return fail(ErrorKind::kInvalid, "reserved request flags set");
-  }
-  std::optional<std::uint64_t> expected_mtime_opt;
-  if ((flags & kTransitionReqFlagHasExpectedMtime) != 0) {
-    expected_mtime_opt = expected_mtime;
-  } else if (expected_mtime != 0) {
-    return fail(ErrorKind::kInvalid, "expected_mtime_ns must be zero when flag is unset");
+    return fail(ErrorKind::kInvalid, "unexpected trailing bytes inside payload");
   }
 
   const auto op = static_cast<TransitionOp>(header->msg_type);
-  if (op == TransitionOp::kDiscover && (flags & kTransitionReqFlagHasExpectedMtime) != 0) {
-    return fail(ErrorKind::kInvalid, "discover request must not set HAS_EXPECTED_MTIME flag");
+  const bool has_expected_mtime = (flags & kTransitionReqFlagHasExpectedMtime) != 0;
+  std::optional<std::uint64_t> expected_mtime_opt;
+  if (has_expected_mtime) {
+    expected_mtime_opt = expected_mtime;
   }
+
   TransitionRequest req{
       .job_id = *std::move(job_id),
       .object =
@@ -394,6 +387,15 @@ Result<DecodedTransitionRequest> decode_transition_request(std::span<const std::
   };
   if (const auto valid = validate_request(op, req); !valid) {
     return std::unexpected(valid.error());
+  }
+  if (op == TransitionOp::kDiscover && (has_expected_mtime || expected_mtime != 0)) {
+    return fail(ErrorKind::kInvalid, "discover request must not set expected_mtime_ns");
+  }
+  if ((flags & static_cast<std::uint8_t>(~kTransitionReqFlagHasExpectedMtime)) != 0) {
+    return fail(ErrorKind::kInvalid, "reserved request flags set");
+  }
+  if (!has_expected_mtime && expected_mtime != 0) {
+    return fail(ErrorKind::kInvalid, "expected_mtime_ns must be 0 when flag is unset");
   }
   return DecodedTransitionRequest{.op = op, .request = std::move(req)};
 }

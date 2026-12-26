@@ -39,25 +39,24 @@ Result<void> validate_object_name(std::string_view object_name) {
 
 Result<ParsedStorageKey> parse_key_unbounded(std::string_view key) {
   if (key.empty()) {
-    return fail(ErrorKind::kInvalid, "storage key is empty");
+    return fail(ErrorKind::kInvalid, "empty storage key");
   }
 
   std::size_t ff_count = 0;
   std::size_t ff_pos = 0;
   for (std::size_t i = 0; i < key.size(); ++i) {
-    const auto b = static_cast<unsigned char>(key[i]);
-    if (b == 0x00) {
-      return fail(ErrorKind::kInvalid, "storage key contains embedded NUL byte");
-    }
-    if (b == kStorageKeyDelimiter) {
+    if (static_cast<unsigned char>(key[i]) == kStorageKeyDelimiter) {
       ++ff_count;
       ff_pos = i;
     }
   }
 
   if (ff_count == 0) {
+    if (contains_byte(key, 0x00)) {
+      return fail(ErrorKind::kInvalid, "key contains embedded NUL byte");
+    }
     if (!is_valid_utf8(key)) {
-      return fail(ErrorKind::kInvalid, "unversioned storage key is not valid UTF-8");
+      return fail(ErrorKind::kInvalid, "object name is not valid UTF-8");
     }
     return ParsedStorageKey{
         .object_name = std::string(key),
@@ -67,22 +66,25 @@ Result<ParsedStorageKey> parse_key_unbounded(std::string_view key) {
   }
 
   if (ff_count > 1) {
-    return fail(ErrorKind::kInvalid, "storage key contains multiple 0xFF delimiters");
+    return fail(ErrorKind::kInvalid, "multiple 0xFF delimiters in storage key");
   }
 
   const std::string_view prefix = key.substr(0, ff_pos);
   const std::string_view suffix = key.substr(ff_pos + 1);
   if (prefix.empty()) {
-    return fail(ErrorKind::kInvalid, "storage key has empty object name before 0xFF");
+    return fail(ErrorKind::kInvalid, "empty object name before 0xFF delimiter");
   }
   if (suffix.empty()) {
-    return fail(ErrorKind::kInvalid, "storage key has empty version ID after 0xFF");
+    return fail(ErrorKind::kInvalid, "empty version ID after 0xFF delimiter");
   }
   if (suffix == "null") {
-    return fail(ErrorKind::kInvalid, "storage key forbids literal 'null' version ID after 0xFF");
+    return fail(ErrorKind::kInvalid, "version ID cannot be 'null' when delimited with 0xFF");
+  }
+  if (contains_byte(prefix, 0x00) || contains_byte(suffix, 0x00)) {
+    return fail(ErrorKind::kInvalid, "key contains embedded NUL byte");
   }
   if (!is_valid_utf8(prefix)) {
-    return fail(ErrorKind::kInvalid, "storage key object name is not valid UTF-8");
+    return fail(ErrorKind::kInvalid, "object name is not valid UTF-8");
   }
 
   return ParsedStorageKey{
@@ -254,13 +256,14 @@ Result<void> validate_transition_storage_key(std::string_view key) {
 }
 
 Result<ParsedStorageKey> parse_transition_storage_key(std::string_view key) {
-  if (key.empty()) {
-    return fail(ErrorKind::kInvalid, "storage key is empty");
+  auto parsed = parse_key_unbounded(key);
+  if (!parsed) {
+    return std::unexpected(parsed.error());
   }
   if (key.size() > kMaxTransitionStorageKeyLength) {
     return fail(ErrorKind::kInvalid, "storage key exceeds 4096 bytes");
   }
-  return parse_key_unbounded(key);
+  return parsed;
 }
 
 }  // namespace tiering

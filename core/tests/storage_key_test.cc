@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "test_helpers.h"
+#include "tiering/error.h"
 
 namespace tiering {
 namespace {
@@ -171,6 +172,77 @@ TEST(StorageKey, AllowsNonUtf8VersionIdWhileRejectingInvalidUtf8ObjectName) {
   EXPECT_TRUE(is_valid_utf8("\xf0\x9f\x98\x80"));   // 4-byte emoji U+1F600.
   EXPECT_TRUE(is_valid_utf8("\xf4\x8f\xbf\xbf"));   // U+10FFFF.
   EXPECT_TRUE(is_valid_utf8("tài-liệu"));
+}
+
+TEST(StorageKey, ReportsExactParseReasonsAndCheckOrder) {
+  const auto expect_reason = [](const Result<ParsedStorageKey>& result, std::string_view expected,
+                                std::string_view context) {
+    ASSERT_FALSE(result.has_value()) << context;
+    EXPECT_EQ(result.error().kind, ErrorKind::kInvalid) << context;
+    EXPECT_EQ(result.error().message, expected) << context;
+  };
+
+  struct Case {
+    std::string_view name;
+    std::string key;
+    std::string_view expected;
+  };
+
+  const std::string long_valid_key(kMaxTransitionStorageKeyLength + 1, 'a');
+  const std::string long_invalid_utf8_key =
+      std::string(kMaxTransitionStorageKeyLength, 'a') + "\xc3\x28";
+
+  const std::array<Case, 10> cases = {{
+      {.name = "empty", .key = "", .expected = "empty storage key"},
+      {.name = "multiple_delimiters",
+       .key = std::string("a\xff"
+                          "b\xff"
+                          "c",
+                          5),
+       .expected = "multiple 0xFF delimiters in storage key"},
+      {.name = "empty_object_name",
+       .key = std::string("\xff"
+                          "v1",
+                          3),
+       .expected = "empty object name before 0xFF delimiter"},
+      {.name = "empty_version_id",
+       .key = std::string("obj\xff", 4),
+       .expected = "empty version ID after 0xFF delimiter"},
+      {.name = "null_version_id",
+       .key = std::string("obj\xffnull", 8),
+       .expected = "version ID cannot be 'null' when delimited with 0xFF"},
+      {.name = "nul_unversioned",
+       .key = std::string("ob\0j", 4),
+       .expected = "key contains embedded NUL byte"},
+      {.name = "nul_versioned",
+       .key = std::string("obj\xff"
+                          "v\0"
+                          "1",
+                          7),
+       .expected = "key contains embedded NUL byte"},
+      {.name = "invalid_utf8_unversioned",
+       .key = "bad\x80utf8",
+       .expected = "object name is not valid UTF-8"},
+      {.name = "invalid_utf8_versioned",
+       .key = "bad\x80utf8\xffv1",
+       .expected = "object name is not valid UTF-8"},
+      {.name = "nul_plus_two_delimiters_order",
+       .key = std::string("a\0b\xff"
+                          "c\xff"
+                          "d",
+                          7),
+       .expected = "multiple 0xFF delimiters in storage key"},
+  }};
+
+  for (const auto& tc : cases) {
+    expect_reason(parse_storage_key(tc.key), tc.expected, tc.name);
+    expect_reason(parse_transition_storage_key(tc.key), tc.expected, tc.name);
+  }
+
+  expect_reason(parse_transition_storage_key(long_valid_key), "storage key exceeds 4096 bytes",
+                "long_valid_key");
+  expect_reason(parse_transition_storage_key(long_invalid_utf8_key),
+                "object name is not valid UTF-8", "long_invalid_utf8_order");
 }
 
 }  // namespace

@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-The C++ codecs in `core` stay wire- and OMAP-compatible with the Go reference implementation. Two
+The C++ codecs in `core` stay wire- and OMAP-compatible with the Go reference implementation. Three
 deliberate differences are recorded here.
 
 ## Decisions
@@ -29,3 +29,17 @@ NUL bytes.
 **Reason:** Both the Go `DecodeWirePacket` and the `RGWA` wire specification already reject NUL
 bytes in all five fields. Checking on encode prevents callers from emitting datagrams that every
 conforming receiver drops.
+
+### 3. Real error reasons instead of `ok` for three malformed `RGWT` requests (`transition_protocol`, `storage_key`)
+
+For a request frame with the response message type (`0x81`), a request header declaring a payload
+longer than 8192 bytes, and a well-formed storage key longer than 4096 bytes, `core` returns
+`invalid request message type`, `payload exceeds maximum permitted size`, and
+`storage key exceeds 4096 bytes`. A header with type `0x81` that also declares more than 4096 bytes
+gets `payload exceeds maximum permitted size`, because the size limit for its own type is checked
+with the header. The earlier daemon codec answered
+`header validation failed: ok` for the first two cases and `request decode failed: ok` for the
+third because it formatted the header/key status enum after a separate check failed.
+
+**Reason:** Returning `ok` as the failure reason misleads operators and clients. The set of
+accepted and rejected frames is unchanged; only the diagnostic text is fixed.

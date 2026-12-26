@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "test_helpers.h"
+#include "tiering/error.h"
 #include "tiering/storage_key.h"
 #include "tiering/transition.h"
 
@@ -450,6 +451,270 @@ TEST(TransitionProtocol, SurvivesEveryTruncationAndSingleByteMutationOfGoldenFra
                                   encode_transition_response);
   check_truncations_and_mutations(kGoldenStaleRespHex, decode_transition_response,
                                   encode_transition_response);
+}
+
+TEST(TransitionProtocol, RejectsMalformedFramesWithExactReasonsAndOrder) {
+  const auto append_u16 = [](std::vector<std::byte>& out, std::uint16_t value) {
+    out.push_back(static_cast<std::byte>((value >> 8) & 0xFFU));
+    out.push_back(static_cast<std::byte>(value & 0xFFU));
+  };
+  const auto append_u32 = [](std::vector<std::byte>& out, std::uint32_t value) {
+    out.push_back(static_cast<std::byte>((value >> 24) & 0xFFU));
+    out.push_back(static_cast<std::byte>((value >> 16) & 0xFFU));
+    out.push_back(static_cast<std::byte>((value >> 8) & 0xFFU));
+    out.push_back(static_cast<std::byte>(value & 0xFFU));
+  };
+  const auto append_u64 = [](std::vector<std::byte>& out, std::uint64_t value) {
+    for (std::size_t shift = 56; shift <= 56; shift -= 8) {
+      out.push_back(static_cast<std::byte>((value >> shift) & 0xFFU));
+      if (shift == 0) {
+        break;
+      }
+    }
+  };
+  const auto append_lp = [&append_u32](std::vector<std::byte>& out, std::string_view s) {
+    append_u32(out, static_cast<std::uint32_t>(s.size()));
+    for (const char ch : s) {
+      out.push_back(static_cast<std::byte>(static_cast<std::uint8_t>(ch)));
+    }
+  };
+  const auto make_frame = [&](std::uint8_t msg_type, std::span<const std::byte> payload,
+                              std::uint16_t reserved = 0, std::uint8_t version = kTransitionVersion,
+                              std::string_view magic = "RGWT",
+                              std::optional<std::uint32_t> payload_len_override = std::nullopt) {
+    std::vector<std::byte> frame;
+    frame.reserve(kTransitionHeaderSize + payload.size());
+    for (const char ch : magic) {
+      frame.push_back(static_cast<std::byte>(static_cast<std::uint8_t>(ch)));
+    }
+    frame.push_back(static_cast<std::byte>(version));
+    frame.push_back(static_cast<std::byte>(msg_type));
+    append_u16(frame, reserved);
+    append_u32(frame, payload_len_override.value_or(static_cast<std::uint32_t>(payload.size())));
+    frame.insert(frame.end(), payload.begin(), payload.end());
+    return frame;
+  };
+  const auto make_payload = [&](std::string_view job_id, std::string_view tenant,
+                                std::string_view bucket_instance, std::string_view bucket_name,
+                                std::string_view storage_key, std::string_view target_class,
+                                std::uint8_t flags = 0, std::uint64_t expected_mtime = 0) {
+    std::vector<std::byte> payload;
+    append_lp(payload, job_id);
+    append_lp(payload, tenant);
+    append_lp(payload, bucket_instance);
+    append_lp(payload, bucket_name);
+    append_lp(payload, storage_key);
+    append_lp(payload, target_class);
+    payload.push_back(static_cast<std::byte>(flags));
+    append_u64(payload, expected_mtime);
+    return payload;
+  };
+
+  // Explicit header rejections for non-zero reserved field and message type 0x03.
+  const std::vector<std::byte> empty_payload;
+  const auto reserved_hdr = make_frame(kTransitionMsgDiscover, empty_payload, 0x0001);
+  const auto reserved_res = decode_transition_header(reserved_hdr);
+  ASSERT_FALSE(reserved_res.has_value());
+  EXPECT_EQ(reserved_res.error().message, "reserved field is non-zero");
+
+  const auto bad_type_hdr = make_frame(0x03, empty_payload);
+  const auto bad_type_res = decode_transition_header(bad_type_hdr);
+  ASSERT_FALSE(bad_type_res.has_value());
+  EXPECT_EQ(bad_type_res.error().message, "invalid message type");
+
+  // Explicit length prefix larger than the remaining payload slice.
+  std::vector<std::byte> lp_overflow_payload;
+  append_u32(lp_overflow_payload, 100);
+  lp_overflow_payload.push_back(std::byte{'x'});
+  const auto lp_overflow_frame = make_frame(kTransitionMsgTransition, lp_overflow_payload);
+  const auto lp_overflow_res = decode_transition_request(lp_overflow_frame);
+  ASSERT_FALSE(lp_overflow_res.has_value());
+  EXPECT_EQ(lp_overflow_res.error().message, "length prefix exceeds remaining payload slice");
+
+  // Truncated length prefix payload (< 4 bytes left for LP).
+  const std::vector<std::byte> truncated_lp_payload = {std::byte{0}, std::byte{0}};
+
+  // Missing flags/mtime bytes after 6 valid length-prefixed strings.
+  std::vector<std::byte> missing_tail_payload;
+  append_lp(missing_tail_payload, "job-1");
+  append_lp(missing_tail_payload, "t1");
+  append_lp(missing_tail_payload, "b.1");
+  append_lp(missing_tail_payload, "bk");
+  append_lp(missing_tail_payload, "obj");
+  append_lp(missing_tail_payload, "COLD");
+  missing_tail_payload.push_back(std::byte{0});
+
+  // Trailing bytes inside the payload (included in header payload_len).
+  auto inner_trailing_payload = make_payload("job-1", "t1", "b.1", "bk", "obj", "COLD");
+  inner_trailing_payload.push_back(std::byte{0xEE});
+
+  const std::string long_valid_key(kMaxTransitionStorageKeyLength + 1, 'a');
+  const std::string long_invalid_utf8_key =
+      std::string(kMaxTransitionStorageKeyLength, 'a') + "\xc3\x28";
+
+  struct Case {
+    std::string_view name;
+    std::vector<std::byte> frame;
+    std::string_view expected;
+  };
+
+  const std::vector<Case> cases = {
+      // Header reasons.
+      {.name = "header_truncated",
+       .frame = {std::byte{'R'}, std::byte{'G'}, std::byte{'W'}, std::byte{'T'}},
+       .expected = "truncated frame"},
+      {.name = "header_bad_magic",
+       .frame = make_frame(kTransitionMsgDiscover, empty_payload, 0, kTransitionVersion, "RGWA"),
+       .expected = "invalid magic (expected RGWT)"},
+      {.name = "header_bad_version",
+       .frame = make_frame(kTransitionMsgDiscover, empty_payload, 0, 0x02),
+       .expected = "invalid wire version"},
+      {.name = "header_bad_msg_type_03",
+       .frame = make_frame(0x03, empty_payload),
+       .expected = "invalid message type"},
+      {.name = "header_reserved_nonzero",
+       .frame = make_frame(kTransitionMsgDiscover, empty_payload, 0x0001),
+       .expected = "reserved field is non-zero"},
+      {.name = "header_payload_too_large",
+       .frame = make_frame(kTransitionMsgTransition, empty_payload, 0, kTransitionVersion, "RGWT",
+                           kTransitionMaxRequestPayload + 1),
+       .expected = "payload exceeds maximum permitted size"},
+      {.name = "header_response_msg_type_as_request",
+       .frame = make_frame(kTransitionMsgResponse, empty_payload),
+       .expected = "invalid request message type"},
+
+      // Request payload framing reasons.
+      {.name = "payload_truncated_lp",
+       .frame = make_frame(kTransitionMsgTransition, truncated_lp_payload),
+       .expected = "insufficient bytes for length prefix"},
+      {.name = "payload_lp_overflow",
+       .frame = make_frame(kTransitionMsgTransition, lp_overflow_payload),
+       .expected = "length prefix exceeds remaining payload slice"},
+      {.name = "payload_missing_flags_and_mtime",
+       .frame = make_frame(kTransitionMsgTransition, missing_tail_payload),
+       .expected = "insufficient bytes for flags and expected_mtime_ns"},
+      {.name = "payload_inner_trailing_bytes",
+       .frame = make_frame(kTransitionMsgTransition, inner_trailing_payload),
+       .expected = "unexpected trailing bytes inside payload"},
+
+      // Request field reasons.
+      {.name = "empty_job_id",
+       .frame =
+           make_frame(kTransitionMsgTransition, make_payload("", "t1", "b.1", "bk", "obj", "COLD")),
+       .expected = "invalid job_id"},
+      {.name = "invalid_tenant_nul",
+       .frame = make_frame(
+           kTransitionMsgTransition,
+           make_payload("job-1", std::string_view("t\0t", 3), "b.1", "bk", "obj", "COLD")),
+       .expected = "invalid tenant"},
+      {.name = "empty_bucket_instance",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "", "bk", "obj", "COLD")),
+       .expected = "invalid bucket_instance_id"},
+      {.name = "invalid_bucket_name_ff",
+       .frame = make_frame(kTransitionMsgTransition, make_payload("job-1", "t1", "b.1",
+                                                                  "b\xff"
+                                                                  "k",
+                                                                  "obj", "COLD")),
+       .expected = "invalid bucket_name"},
+      {.name = "discover_nonempty_target_class",
+       .frame = make_frame(kTransitionMsgDiscover,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "COLD")),
+       .expected = "discover request target_storage_class must be empty"},
+      {.name = "discover_flag_set_mtime_zero",
+       .frame =
+           make_frame(kTransitionMsgDiscover, make_payload("job-1", "t1", "b.1", "bk", "obj", "",
+                                                           kTransitionReqFlagHasExpectedMtime, 0)),
+       .expected = "discover request must not set expected_mtime_ns"},
+      {.name = "discover_flag_unset_mtime_nonzero",
+       .frame = make_frame(kTransitionMsgDiscover,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "", 0, 42)),
+       .expected = "discover request must not set expected_mtime_ns"},
+      {.name = "transition_empty_target_class",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "")),
+       .expected = "transition request has invalid target_storage_class"},
+      {.name = "reserved_request_flags",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "COLD", 0x02, 0)),
+       .expected = "reserved request flags set"},
+      {.name = "nonzero_mtime_without_flag",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "COLD", 0, 1)),
+       .expected = "expected_mtime_ns must be 0 when flag is unset"},
+
+      // Storage key reasons via request decode.
+      {.name = "key_empty",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "", "COLD")),
+       .expected = "empty storage key"},
+      {.name = "key_multiple_delimiters",
+       .frame = make_frame(kTransitionMsgTransition, make_payload("job-1", "t1", "b.1", "bk",
+                                                                  std::string_view("a\xff"
+                                                                                   "b\xff"
+                                                                                   "c",
+                                                                                   5),
+                                                                  "COLD")),
+       .expected = "multiple 0xFF delimiters in storage key"},
+      {.name = "key_empty_object_name",
+       .frame = make_frame(kTransitionMsgTransition, make_payload("job-1", "t1", "b.1", "bk",
+                                                                  std::string_view("\xff"
+                                                                                   "v1",
+                                                                                   3),
+                                                                  "COLD")),
+       .expected = "empty object name before 0xFF delimiter"},
+      {.name = "key_empty_version_id",
+       .frame = make_frame(
+           kTransitionMsgTransition,
+           make_payload("job-1", "t1", "b.1", "bk", std::string_view("obj\xff", 4), "COLD")),
+       .expected = "empty version ID after 0xFF delimiter"},
+      {.name = "key_null_version_id",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj\xffnull", "COLD")),
+       .expected = "version ID cannot be 'null' when delimited with 0xFF"},
+      {.name = "key_embedded_nul",
+       .frame = make_frame(
+           kTransitionMsgTransition,
+           make_payload("job-1", "t1", "b.1", "bk", std::string_view("ob\0j", 4), "COLD")),
+       .expected = "key contains embedded NUL byte"},
+      {.name = "key_invalid_utf8",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", "bad\x80utf8", "COLD")),
+       .expected = "object name is not valid UTF-8"},
+      {.name = "key_exceeds_4096",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", long_valid_key, "COLD")),
+       .expected = "storage key exceeds 4096 bytes"},
+
+      // Validation order checks.
+      {.name = "order_empty_job_id_and_reserved_flags",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("", "t1", "b.1", "bk", "obj", "COLD", 0x02, 0)),
+       .expected = "invalid job_id"},
+      {.name = "order_discover_mtime_flag_before_reserved_flags",
+       .frame = make_frame(kTransitionMsgDiscover,
+                           make_payload("job-1", "t1", "b.1", "bk", "obj", "", 0x03, 0)),
+       .expected = "discover request must not set expected_mtime_ns"},
+      {.name = "order_key_nul_plus_two_delimiters",
+       .frame = make_frame(kTransitionMsgTransition, make_payload("job-1", "t1", "b.1", "bk",
+                                                                  std::string_view("a\0b\xff"
+                                                                                   "c\xff"
+                                                                                   "d",
+                                                                                   7),
+                                                                  "COLD")),
+       .expected = "multiple 0xFF delimiters in storage key"},
+      {.name = "order_long_key_invalid_utf8",
+       .frame = make_frame(kTransitionMsgTransition,
+                           make_payload("job-1", "t1", "b.1", "bk", long_invalid_utf8_key, "COLD")),
+       .expected = "object name is not valid UTF-8"},
+  };
+
+  for (const auto& tc : cases) {
+    const auto res = decode_transition_request(tc.frame);
+    ASSERT_FALSE(res.has_value()) << tc.name;
+    EXPECT_EQ(res.error().kind, ErrorKind::kInvalid) << tc.name;
+    EXPECT_EQ(res.error().message, tc.expected) << tc.name;
+  }
 }
 
 }  // namespace
