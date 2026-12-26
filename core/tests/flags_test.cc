@@ -42,6 +42,29 @@ Captured call_parse_timeout(std::vector<std::string> args, Flags& flags,
   return {.status = status, .err_text = testing::internal::GetCapturedStderr()};
 }
 
+TEST(Flags, ParsesIntegerBasesSignsAndDigitSeparators) {
+  auto check = [](const std::string& text, int expected) {
+    Flags flags{{"day", {"-1", "day", "int"}}};
+    ASSERT_FALSE(call_parse({"tool", "--day", text}, flags).status) << text;
+    EXPECT_EQ(flags.at("day").integer, expected) << text;
+  };
+  check("0x10", 16);
+  check("0o7", 7);
+  check("0b10", 2);
+  check("010", 8);
+  check("0_7", 7);
+  check("1_000", 1000);
+  check("+60", 60);
+  check("-0", 0);
+}
+TEST(Flags, RejectsInvalidIntegerDigitsAndSeparators) {
+  for (auto text : {"08", "1__0", "1_", "0x"}) {
+    Flags flags{{"day", {"-1", "day", "int"}}};
+    EXPECT_EQ(call_parse({"tool", "--day", text}, flags).status, 2) << text;
+    EXPECT_FALSE(flags.at("day").integer);
+  }
+}
+
 TEST(Flags, UsageMatchesGoGolden) {
   const auto golden =
       read_file(std::filesystem::path(TIERING_CORE_FIXTURE_DIR) / "go_flags_usage_golden.txt");

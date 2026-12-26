@@ -23,3 +23,12 @@ daemon health. The worker keeps the pending lease for a canceled transition.
 Go reads the clock once per page of keys and compares every key's holdoff with that time. C++ reads
 it for each key. If dispatching waits, for example for the breaker, a holdoff that ends meanwhile
 lets the key through in the same pass instead of the next one.
+
+## Inspection errors
+
+Go formats the error in `inspect_error` with `%q`. Its Go string escapes can make the
+line invalid JSON. C++ quotes the error as a JSON string so log readers can parse every line.
+
+Error text can differ from Go for syntax errors inside malformed JSON, for control characters
+and invalid UTF-8 in quoted values, and for the formatting of very large or small numbers.
+The exit code, output stream and error step stay the same.

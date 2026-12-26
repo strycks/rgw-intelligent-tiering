@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "flags.h"
 
-#include <cctype>
-#include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <format>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "tiering/error.h"
+#include "tiering/go_json.h"
 namespace tiering::tools {
 using namespace std::chrono;
 namespace {
@@ -202,6 +202,63 @@ std::string duration_text(nanoseconds value) {
   return out + text + "s";
 }
 namespace {
+// Go parses integer flags in base zero and accepts digit separators.
+Result<std::int64_t> parse_integer(std::string_view text) {
+  const bool negative = text.starts_with('-');
+  if (negative || text.starts_with('+')) {
+    text.remove_prefix(1);
+  }
+  int base = 10;
+  bool prefix = false;
+  if (text.starts_with('0') && text.size() > 1) {
+    switch (text[1]) {
+      case 'x':
+      case 'X':
+        base = 16;
+        break;
+      case 'b':
+      case 'B':
+        base = 2;
+        break;
+      case 'o':
+      case 'O':
+        base = 8;
+        break;
+      default:
+        base = 8;
+    }
+    prefix = base != 8 || text[1] == 'o' || text[1] == 'O';
+    if (prefix) {
+      text.remove_prefix(2);
+    }
+  }
+  std::string digits = negative ? "-" : "";
+  bool separator_allowed = prefix;
+  for (char c : text) {
+    if (c == '_') {
+      if (!separator_allowed) {
+        return fail(ErrorKind::kInvalid, "parse error");
+      }
+      separator_allowed = false;
+    } else {
+      if (c == '-' || c == '+') {
+        return fail(ErrorKind::kInvalid, "parse error");
+      }
+      digits += c;
+      separator_allowed = true;
+    }
+  }
+  std::int64_t value = 0;
+  auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value, base);
+  if (ec == std::errc::result_out_of_range) {
+    return fail(ErrorKind::kInvalid, "value out of range");
+  }
+  if (ec != std::errc{} || end != digits.data() + digits.size() || !separator_allowed) {
+    return fail(ErrorKind::kInvalid, "parse error");
+  }
+  return value;
+}
+
 Result<void> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeout) {
   const auto defaults = flags;
   auto usage = [&]() {
@@ -268,17 +325,17 @@ Result<void> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeou
       *timeout = *parsed;
     }
     if (f.type == "int") {
-      char* end = nullptr;
-      errno = 0;
-      const bool has_space =
-          !f.value.empty() && std::isspace(static_cast<unsigned char>(f.value.front())) != 0;
-      (void)std::strtol(f.value.c_str(), &end, 0);
-      if (has_space || errno != 0 || f.value.empty() || *end != '\0') {
-        std::string msg = "invalid value \"" + f.value + "\" for flag -" + name + ": parse error";
+      auto parsed = parse_integer(f.value);
+      if (!parsed) {
+        std::string msg =
+            std::format("invalid value {} for flag -{}: {}",
+                        go_json_dump(f.value, false, false).value(), name, parsed.error().message);
         std::cerr << msg << "\n";
         usage();
         return fail(ErrorKind::kInvalid, std::move(msg), 2);
       }
+      f.integer = *parsed;
+      f.value = std::to_string(*parsed);
     }
     if (f.type.empty()) {
       if (f.value == "1" || f.value == "t" || f.value == "T" || f.value == "true" ||
@@ -288,8 +345,8 @@ Result<void> parse_args(int argc, char** argv, Flags& flags, nanoseconds* timeou
                  f.value == "False" || f.value == "FALSE") {
         f.value = "false";
       } else {
-        std::string msg =
-            "invalid boolean value \"" + f.value + "\" for -" + name + ": parse error";
+        std::string msg = "invalid boolean value " + go_json_dump(f.value, false, false).value() +
+                          " for -" + name + ": parse error";
         std::cerr << msg << "\n";
         usage();
         return fail(ErrorKind::kInvalid, std::move(msg), 2);

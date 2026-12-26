@@ -45,7 +45,9 @@ std::expected<std::string, InspectError> Inspector::inspect(const ObjectId& obje
   const auto& [bucket, key] = object;
   auto ctl = control.read(bucket);
   if (!ctl) {
-    return std::unexpected(InspectError{"read_control", ctl.error().message});
+    return std::unexpected(InspectError{"read_control", ctl.error().kind == ErrorKind::kNotFound
+                                                            ? "rados object not found"
+                                                            : ctl.error().message});
   }
   const auto version = ctl->shard_version;
   const auto shard = object_shard_id(djb32(key), ctl->num_shards);
@@ -58,7 +60,7 @@ std::expected<std::string, InspectError> Inspector::inspect(const ObjectId& obje
   if (value) {
     auto decoded = decode_tiering_state(std::as_bytes(std::span(*value)));
     if (!decoded) {
-      return std::unexpected(InspectError{"read_state", decoded.error().message});
+      return std::unexpected(InspectError{"read_state", "corrupt tiering_state v1 payload"});
     }
     encoded = state_json(*decoded);
   }

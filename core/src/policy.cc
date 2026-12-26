@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <limits>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@
 #include <utility>
 
 #include "tiering/error.h"
+#include "tiering/go_json.h"
 #include "tiering/go_math.h"
 #include "tiering/storage_key.h"
 #include "tiering/transition.h"
@@ -40,47 +42,66 @@ bool is_valid_ascii_printable(std::string_view s) noexcept {
 Result<void> validate_policy(const Policy& policy) {
   if (policy.ewma_alpha <= 0.0 || policy.ewma_alpha >= 1.0 || std::isnan(policy.ewma_alpha) ||
       std::isinf(policy.ewma_alpha)) {
-    return fail(ErrorKind::kInvalid, "ewma_alpha must be finite and in (0, 1)", EINVAL);
+    return fail(ErrorKind::kInvalid,
+                std::format("ewma_alpha ({}) must be in (0, 1)", policy.ewma_alpha), EINVAL);
   }
 
   const std::size_t n_tiers = policy.tiers.size();
   if (n_tiers < 1 || n_tiers > 8) {
-    return fail(ErrorKind::kInvalid, "tier count must be in [1, 8]", EINVAL);
+    return fail(ErrorKind::kInvalid, std::format("tier count ({}) must be in [1, 8]", n_tiers),
+                EINVAL);
   }
 
   std::unordered_set<std::string_view> seen_classes;
   for (std::size_t i = 0; i < n_tiers; ++i) {
     const Tier& tier = policy.tiers[i];
     if (std::isnan(tier.min_score) || std::isinf(tier.min_score)) {
-      return fail(ErrorKind::kInvalid, "tier min_score must be finite", EINVAL);
+      return fail(ErrorKind::kInvalid, std::format("tier {} min_score is not finite", i), EINVAL);
     }
 
     if (i == n_tiers - 1) {
       if (tier.min_score != 0.0) {
-        return fail(ErrorKind::kInvalid, "last tier min_score must be 0", EINVAL);
+        return fail(ErrorKind::kInvalid,
+                    std::format("last tier min_score ({}) must be 0", tier.min_score), EINVAL);
       }
     } else {
       if (tier.min_score <= 0.0) {
-        return fail(ErrorKind::kInvalid, "non-final tier min_score must be > 0", EINVAL);
+        return fail(ErrorKind::kInvalid,
+                    std::format("tier {} min_score ({}) must be > 0", i, tier.min_score), EINVAL);
       }
       if (tier.min_score <= policy.tiers[i + 1].min_score) {
-        return fail(ErrorKind::kInvalid, "tier min_score values must strictly decrease", EINVAL);
+        return fail(ErrorKind::kInvalid,
+                    std::format("tier {} min_score ({}) must be strictly greater than tier {} ({})",
+                                i, tier.min_score, i + 1, policy.tiers[i + 1].min_score),
+                    EINVAL);
       }
     }
 
     if (!is_valid_ascii_printable(tier.storage_class)) {
-      return fail(ErrorKind::kInvalid, "invalid tier storage_class", EINVAL);
+      return fail(ErrorKind::kInvalid,
+                  std::format("invalid storage_class {}",
+                              go_json_dump(tier.storage_class, false, false).value()),
+                  EINVAL);
     }
     if (!seen_classes.insert(tier.storage_class).second) {
-      return fail(ErrorKind::kInvalid, "duplicate tier storage_class", EINVAL);
+      return fail(ErrorKind::kInvalid,
+                  std::format("duplicate storage_class {}",
+                              go_json_dump(tier.storage_class, false, false).value()),
+                  EINVAL);
     }
 
     for (const std::string& match : tier.also_matches) {
       if (!is_valid_ascii_printable(match)) {
-        return fail(ErrorKind::kInvalid, "invalid also_matches storage class", EINVAL);
+        return fail(
+            ErrorKind::kInvalid,
+            std::format("invalid also_matches {}", go_json_dump(match, false, false).value()),
+            EINVAL);
       }
       if (!seen_classes.insert(match).second) {
-        return fail(ErrorKind::kInvalid, "duplicate storage class in also_matches", EINVAL);
+        return fail(ErrorKind::kInvalid,
+                    std::format("duplicate class in also_matches {}",
+                                go_json_dump(match, false, false).value()),
+                    EINVAL);
       }
     }
   }
@@ -89,10 +110,14 @@ Result<void> validate_policy(const Policy& policy) {
     return fail(ErrorKind::kInvalid, "min_object_size_bytes must be >= 0", EINVAL);
   }
   if (policy.defer_days < 1 || policy.defer_days > 3650) {
-    return fail(ErrorKind::kInvalid, "defer_days must be in [1, 3650]", EINVAL);
+    return fail(ErrorKind::kInvalid,
+                std::format("defer_days ({}) must be in [1, 3650]", policy.defer_days), EINVAL);
   }
   if (policy.max_eval_horizon_days < 1 || policy.max_eval_horizon_days > 36500) {
-    return fail(ErrorKind::kInvalid, "max_eval_horizon_days must be in [1, 36500]", EINVAL);
+    return fail(ErrorKind::kInvalid,
+                std::format("max_eval_horizon_days ({}) must be in [1, 36500]",
+                            policy.max_eval_horizon_days),
+                EINVAL);
   }
 
   return {};

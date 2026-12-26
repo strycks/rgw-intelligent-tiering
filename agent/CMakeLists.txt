@@ -31,3 +31,12 @@ tiering_test(agent_test SOURCES tests/assembly_test.cc tests/config_test.cc
              LIBS tiering_agent tiering_fakes)
 target_compile_definitions(agent_test PRIVATE
                            AGENT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
+if(TARGET tiering_rados)
+  set(agent_cmd cmd/rgw-tiering-agent)
+  add_executable(rgw-tiering-agent
+    ${agent_cmd}/main.cc ${agent_cmd}/start.cc ${agent_cmd}/mode.cc
+    ${agent_cmd}/inspect.cc ${agent_cmd}/reconcile.cc ${agent_cmd}/eval.cc
+    ${agent_cmd}/run.cc ${agent_cmd}/once.cc)
+  target_link_libraries(rgw-tiering-agent PRIVATE tiering_agent tiering_rados tiering_flags)
+endif()

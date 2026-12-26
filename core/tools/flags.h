@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@ struct Flag {
   std::string value;
   std::string help;
   std::string type = "string";
+  std::optional<std::int64_t> integer{};  // Set only for an explicitly supplied integer.
 };
 using Flags = std::map<std::string, Flag>;
 // Returns an exit code for help and usage errors.
