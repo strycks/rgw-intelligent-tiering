@@ -255,12 +255,13 @@ TEST(Lifecycle, OnceSinglePassWithDropDeferAndOpenDay) {
 TEST(Lifecycle, OnceSerializesSameKeyAndProbeDetectsOverlap) {
   struct OverlapProbe {
     std::mutex mu;
+    std::condition_variable cv;
     int cur = 0;
     int max = 0;
     int enters = 0;
     int exits = 0;
     bool negative = false;
-    std::latch overlap{2};
+    bool wait_for_overlap = false;
     void enter() {
       bool reached = false;
       {
@@ -272,8 +273,15 @@ TEST(Lifecycle, OnceSerializesSameKeyAndProbeDetectsOverlap) {
           reached = true;
         }
       }
-      overlap.count_down();
-      if (!reached) {
+      if (reached) {
+        cv.notify_all();
+        return;
+      }
+      if (wait_for_overlap) {
+        // Wait for the concurrent call in the probe self-test instead of racing a fixed sleep.
+        std::unique_lock lock(mu);
+        cv.wait_for(lock, 5s, [&] { return max >= 2; });
+      } else {
         std::this_thread::sleep_for(50ms);
       }
     }
@@ -368,6 +376,7 @@ TEST(Lifecycle, OnceSerializesSameKeyAndProbeDetectsOverlap) {
 
   {
     OverlapProbe probe;
+    probe.wait_for_overlap = true;
     FakePools pools;
     setup_pools(pools);
     FakeTransition client;
