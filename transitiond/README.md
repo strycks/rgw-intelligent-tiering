@@ -21,13 +21,7 @@ versions can report success after losing the final ID tag comparison.
 
 ### Known issue in Ceph
 
-Ceph 20.2.1 and the 21.x releases up to 21.2.2 skip the final ID tag comparison for
-an object that has a version ID ([issue](https://tracker.ceph.com/issues/83294),
-[proposed fix](https://github.com/ceph/ceph/pull/74033)). If such a version is
-deleted or its tags change while it is being moved, the deleted version comes back or
-the new tags are lost, and the daemon reports `COMPLETED`. RGW's own lifecycle
-transitions use the same code. Objects without a version ID are not affected. This
-project uses Ceph unmodified, so the issue remains until a Ceph release contains the fix.
+See [version-ID fencing limits](../docs/design/transitiond.md#known-limits).
 
 ## Run
 
