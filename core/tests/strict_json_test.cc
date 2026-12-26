@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include "tiering/strict_json.h"
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <format>
+#include <map>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "test_helpers.h"
+
+namespace tiering {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::Pair;
+
+TEST(StrictJson, RejectsAnythingButOneObject) {
+  for (const std::string_view text : {"", "[]", "1", "null", "{", "{} {}", "{}x", "{\"a\":1,}"}) {
+    expect_invalid(parse_strict_json(text), text);
+  }
+  EXPECT_TRUE(parse_strict_json(" {} \n").has_value());
+}
+
+TEST(StrictJson, RejectsDuplicateKeysAtAnyDepth) {
+  expect_invalid(parse_strict_json(R"({"a":1,"a":2})"));
+  expect_invalid(parse_strict_json(R"({"o":[{"a":1,"b":{},"a":2}]})"));
+  EXPECT_TRUE(parse_strict_json(R"({"a":{"a":1},"b":[{"a":1},{"a":2}]})").has_value());
+}
+
+TEST(StrictJson, RejectsNullAtAnyDepth) {
+  const auto result = parse_strict_json(R"({"a":{"b":null}})");
+  expect_invalid(result);
+  EXPECT_THAT(result.error().message, HasSubstr("\"b\""));
+  expect_invalid(parse_strict_json(R"({"a":[1,null]})"));
+}
+
+TEST(JsonFields, ReadsEverySupportedType) {
+  const auto document = parse_strict_json(
+      R"({"b":true,"i":-3,"u":7,"d":2,"s":"x","o":4,"v":[1,2],"m":{"k":0.5},"n":{"z":1}})");
+  ASSERT_TRUE(document.has_value());
+  bool flag = false;
+  int number = 0;
+  std::uint64_t large = 0;
+  double real = 0;
+  std::string text;
+  std::optional<int> maybe;
+  std::vector<int> list;
+  std::map<std::string, double> weights;
+  nlohmann::json nested;
+  ASSERT_TRUE(JsonFields(*document)
+                  .required("b", flag)
+                  .required("i", number)
+                  .required("u", large)
+                  .required("d", real)
+                  .required("s", text)
+                  .required("o", maybe)
+                  .required("v", list)
+                  .required("m", weights)
+                  .required("n", nested)
+                  .finish()
+                  .has_value());
+  EXPECT_TRUE(flag);
+  EXPECT_EQ(number, -3);
+  EXPECT_EQ(large, 7U);
+  EXPECT_EQ(real, 2.0);
+  EXPECT_EQ(text, "x");
+  EXPECT_EQ(maybe, 4);
+  EXPECT_THAT(list, ElementsAre(1, 2));
+  EXPECT_THAT(weights, ElementsAre(Pair("k", 0.5)));
+  EXPECT_EQ(nested.at("z"), 1);
+}
+
+TEST(JsonFields, KeepsTheDefaultOfAnAbsentOptionalField) {
+  const nlohmann::json document = nlohmann::json::object();
+  int number = 42;
+  EXPECT_TRUE(JsonFields(document).optional("n", number).finish().has_value());
+  EXPECT_EQ(number, 42);
+}
+
+TEST(JsonFields, NamesTheFieldInErrors) {
+  const nlohmann::json document = {{"known", 1}, {"Extra", 2}};
+  int number = 0;
+  std::string text;
+  const auto unknown = JsonFields(document, "policy").optional("known", number).finish();
+  expect_invalid(unknown);
+  EXPECT_THAT(unknown.error().message, HasSubstr("\"policy.Extra\""));
+
+  const auto missing = JsonFields(document).required("extra", number).finish();
+  expect_invalid(missing);
+  EXPECT_THAT(missing.error().message, HasSubstr("\"extra\" is missing"));
+
+  const auto wrong = JsonFields(document).optional("known", text).finish();
+  expect_invalid(wrong);
+  EXPECT_THAT(wrong.error().message, HasSubstr("\"known\" has a wrong type"));
+}
+
+TEST(JsonFields, RejectsIntegersThatDoNotFit) {
+  const auto rejects = [](std::string_view value, auto number) {
+    const auto document = parse_strict_json(std::format(R"({{"n":{}}})", value));
+    return document.has_value() && !JsonFields(*document).optional("n", number).finish();
+  };
+  EXPECT_TRUE(rejects("1.0", int{}));
+  EXPECT_TRUE(rejects("1e3", int{}));
+  EXPECT_TRUE(rejects("2147483648", std::int32_t{}));
+  EXPECT_TRUE(rejects("-1", std::uint64_t{}));
+  EXPECT_TRUE(rejects("18446744073709551616", std::uint64_t{}));
+  EXPECT_TRUE(rejects("true", int{}));
+  EXPECT_FALSE(rejects("18446744073709551615", std::uint64_t{}));
+  EXPECT_FALSE(rejects("-9223372036854775808", std::int64_t{}));
+}
+
+}  // namespace
+}  // namespace tiering

@@ -6,8 +6,9 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '(core|agent|ingress|transitiond|algo|bench)/'
 CheckOptions:
-  # libstdc++ defines the chrono literals in bits/, which no file may include directly.
-  misc-include-cleaner.IgnoreHeaders: 'bits/.*'
+  # libstdc++ defines the chrono literals in bits/, which no file may include directly, and
+  # nlohmann/json.hpp declares its types in internal headers.
+  misc-include-cleaner.IgnoreHeaders: 'bits/.*;nlohmann/.*'
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase
