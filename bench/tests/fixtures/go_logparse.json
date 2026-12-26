@@ -1,0 +1,72 @@
+{
+  "agent": {
+    "entries": [
+      {
+        "timestamp": "2026-10-08T12:00:00.123456789Z",
+        "component": "agent",
+        "event": "job",
+        "payload": {
+          "duration_ms": 15,
+          "event": "job",
+          "key_hex": "616263",
+          "level": "info",
+          "path": "cold_to_glacier",
+          "result": "committed"
+        },
+        "raw": "2026-10-08T12:00:00.123456789Z {\"event\":\"job\",\"level\":\"info\",\"path\":\"cold_to_glacier\",\"result\":\"committed\",\"key_hex\":\"616263\",\"duration_ms\":15}",
+        "line_num": 1
+      }
+    ],
+    "unparsable": null
+  },
+  "bad_agent": {
+    "entries": null,
+    "unparsable": [
+      {
+        "line_num": 1,
+        "raw": "not_a_timestamp",
+        "reason": "missing space separating docker timestamp from payload"
+      },
+      {
+        "line_num": 2,
+        "raw": "2026-10-08T12:00:00Z {}",
+        "reason": "missing 'event' field in JSON payload"
+      }
+    ]
+  },
+  "ingress": {
+    "entries": [
+      {
+        "timestamp": "2026-10-08T12:00:02Z",
+        "component": "ingress",
+        "event": "ingress_metrics",
+        "payload": {
+          "received_packets": 100,
+          "valid_events": 95,
+          "worker_queue_drop": 0
+        },
+        "raw": "2026-10-08T12:00:02.000000000Z [2026-10-08T12:00:02Z] INGRESS_METRICS: {\"received_packets\":100,\"valid_events\":95,\"worker_queue_drop\":0}",
+        "line_num": 1
+      }
+    ],
+    "unparsable": null
+  },
+  "transitiond": {
+    "entries": [
+      {
+        "timestamp": "2026-10-08T12:00:01Z",
+        "component": "transitiond",
+        "event": "metrics",
+        "payload": {
+          "event": "metrics",
+          "outcome_completed": 42,
+          "queue_len": 15,
+          "requests_timed_out": 0
+        },
+        "raw": "2026-10-08T12:00:01.000000000Z {\"event\":\"metrics\",\"outcome_completed\":42,\"queue_len\":15,\"requests_timed_out\":0}",
+        "line_num": 1
+      }
+    ],
+    "unparsable": null
+  }
+}
