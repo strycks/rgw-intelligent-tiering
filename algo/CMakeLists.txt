@@ -5,9 +5,9 @@ find_package(OpenSSL REQUIRED)
 add_library(tiering_algo STATIC src/aggregate.cc src/artifact_io.cc src/artifact_schema.cc
                               src/artifact_validate.cc src/config.cc src/cost.cc src/dist.cc
                               src/fast.cc src/fast_exact.cc src/fast_tables.cc
-                              src/fullsim.cc src/fullsim_job.cc src/gen.cc src/go_rand.cc
-                              src/object_prices.cc
-                              src/recency.cc src/trace.cc src/viterbi.cc)
+                              src/fullsim.cc src/fullsim_job.cc
+                              src/gen.cc src/go_rand.cc src/object_prices.cc src/recency.cc
+                              src/report_small.cc src/trace.cc src/viterbi.cc)
 target_include_directories(tiering_algo PUBLIC include)
 target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLIB OpenSSL::Crypto)
 
@@ -20,7 +20,8 @@ tiering_test(algo_test
                      tests/fullsim_golden_test.cc tests/fullsim_input_test.cc
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
                      tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
-                     tests/go_rand_test.cc tests/recency_test.cc tests/test_oracle.cc
+                     tests/go_rand_test.cc tests/recency_test.cc tests/report_small_test.cc
+                     tests/test_oracle.cc
                      tests/test_oracle_test.cc tests/trace_test.cc tests/viterbi_test.cc
              LIBS tiering_algo)
 add_dependencies(algo_test rgw-tiering-sim)

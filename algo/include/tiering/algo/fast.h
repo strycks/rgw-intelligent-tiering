@@ -30,6 +30,7 @@ class Neumaier {
 std::size_t bucket_of(double score, std::span<const double> grid);
 std::size_t tier_of_bucket(std::size_t bucket, std::span<const std::size_t> indices);
 bool better(const CandidateA& a, const CandidateA& b);
+bool better(const CandidateB& a, const CandidateB& b);
 std::pair<bool, double> check_feasibility(const ResolvedObjective& objective,
                                           const WindowMetrics& metrics);
 

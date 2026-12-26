@@ -35,7 +35,10 @@ std::size_t tier_of_bucket(std::size_t bucket, std::span<const std::size_t> indi
   return indices.size();
 }
 
-bool better(const CandidateA& a, const CandidateA& b) {
+namespace {
+
+template <typename Candidate>
+bool candidate_better(const Candidate& a, const Candidate& b) noexcept {
   if (a.feasible != b.feasible) {
     return a.feasible;
   }
@@ -55,6 +58,12 @@ bool better(const CandidateA& a, const CandidateA& b) {
   }
   return a.min_object_size_bytes < b.min_object_size_bytes;
 }
+
+}  // namespace
+
+bool better(const CandidateA& a, const CandidateA& b) { return candidate_better(a, b); }
+
+bool better(const CandidateB& a, const CandidateB& b) { return candidate_better(a, b); }
 
 std::pair<bool, double> check_feasibility(const ResolvedObjective& objective,
                                           const WindowMetrics& metrics) {
