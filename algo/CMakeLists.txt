@@ -17,7 +17,8 @@ add_custom_target(
 
 add_library(tiering_algo STATIC src/aggregate.cc src/artifact_io.cc src/artifact_schema.cc
                               src/artifact_validate.cc src/config.cc src/cost.cc src/dist.cc
-                              src/fast.cc src/fast_exact.cc src/fast_grid.cc src/fast_tables.cc
+                              src/fast.cc src/fast_descent.cc src/fast_exact.cc
+                              src/fast_grid.cc src/fast_tables.cc
                               src/fullsim.cc src/fullsim_job.cc
                               src/gen.cc src/go_rand.cc src/object_prices.cc src/recency.cc
                               src/report_manifest.cc src/report_markdown.cc src/report_small.cc
@@ -31,7 +32,8 @@ target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_flags tiering
 
 tiering_test(algo_test
              SOURCES tests/aggregate_test.cc tests/artifact_results_test.cc tests/artifact_test.cc
-                     tests/fast_grid_test.cc tests/fast_test.cc tests/fast_golden_test.cc tests/fast_tables_test.cc
+                     tests/fast_descent_test.cc tests/fast_grid_test.cc tests/fast_test.cc
+                     tests/fast_golden_test.cc tests/fast_tables_test.cc
                      tests/fullsim_golden_test.cc tests/fullsim_input_test.cc
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
                      tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc

@@ -111,4 +111,12 @@ Result<AlphaTables> build_alpha_tables(const Dataset& data, const CostModel& mod
 Result<std::vector<double>> build_theta_grid(const ThetaGridConfig& config, const Policy& policy);
 Result<OutOfRangeStats> count_out_of_range(const Dataset& data, double alpha, double min,
                                            double max, std::int64_t minimum, Windows windows);
+
+struct DescentResult {
+  std::vector<CandidateA> candidates;
+  CDStats stats;
+};
+Result<DescentResult> coordinate_descent(const AlphaTables& tables, CDConfig config,
+                                         std::span<const std::size_t> base,
+                                         const ResolvedObjective& objective);
 }  // namespace tiering::algo::fast
