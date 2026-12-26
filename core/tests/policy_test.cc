@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "test_helpers.h"
-#include "tiering/go_pow.h"
+#include "tiering/go_math.h"
 #include "tiering/transition.h"
 
 namespace tiering {

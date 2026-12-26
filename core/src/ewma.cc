@@ -6,7 +6,7 @@
 #include <cstdint>
 
 #include "tiering/error.h"
-#include "tiering/go_pow.h"
+#include "tiering/go_math.h"
 
 namespace tiering {
 

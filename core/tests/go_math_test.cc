@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "tiering/go_pow.h"
+#include "tiering/go_math.h"
 
 #include <gtest/gtest.h>
 
@@ -20,7 +20,7 @@ double from_bits(std::uint64_t bits) { return std::bit_cast<double>(bits); }
 
 std::uint64_t to_bits(double value) { return std::bit_cast<std::uint64_t>(value); }
 
-TEST(GoPow, MatchesCuratedGoGoldenVectorsBitForBit) {
+TEST(GoMath, MatchesCuratedGoPowAndEwmaGoldenVectorsBitForBit) {
   const std::string path = std::string(TIERING_CORE_FIXTURE_DIR) + "/go_pow_golden.txt";
   std::ifstream in(path);
   ASSERT_TRUE(in.is_open()) << "failed to open fixture: " << path;
@@ -72,6 +72,54 @@ TEST(GoPow, MatchesCuratedGoGoldenVectorsBitForBit) {
 
   EXPECT_GT(ewma_count, 0U);
   EXPECT_GT(pow_count, 0U);
+}
+
+TEST(GoMath, MatchesGoLogExpAndLgammaGoldenVectorsBitForBit) {
+  const std::string path = std::string(TIERING_CORE_FIXTURE_DIR) + "/go_math_golden.txt";
+  std::ifstream in(path);
+  ASSERT_TRUE(in.is_open()) << "failed to open fixture: " << path;
+
+  std::size_t log_count = 0;
+  std::size_t exp_count = 0;
+  std::size_t lgamma_count = 0;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    std::istringstream ss(line);
+    char kind = 0;
+    ASSERT_TRUE(ss >> kind) << line;
+
+    if (kind == 'L') {
+      std::uint64_t x_b = 0;
+      std::uint64_t expected_b = 0;
+      ASSERT_TRUE(ss >> std::hex >> x_b >> expected_b) << line;
+      EXPECT_EQ(to_bits(go_log(from_bits(x_b))), expected_b) << "log mismatch on line: " << line;
+      ++log_count;
+    } else if (kind == 'X') {
+      std::uint64_t x_b = 0;
+      std::uint64_t expected_b = 0;
+      ASSERT_TRUE(ss >> std::hex >> x_b >> expected_b) << line;
+      EXPECT_EQ(to_bits(go_exp(from_bits(x_b))), expected_b) << "exp mismatch on line: " << line;
+      ++exp_count;
+    } else if (kind == 'G') {
+      std::uint64_t x_b = 0;
+      std::uint64_t expected_b = 0;
+      int expected_sign = 0;
+      ASSERT_TRUE(ss >> std::hex >> x_b >> expected_b >> std::dec >> expected_sign) << line;
+      const auto got = go_lgamma(from_bits(x_b));
+      EXPECT_EQ(to_bits(got.lgamma), expected_b) << "lgamma mismatch on line: " << line;
+      EXPECT_EQ(got.sign, expected_sign) << "lgamma sign mismatch on line: " << line;
+      ++lgamma_count;
+    } else {
+      FAIL() << "unexpected fixture record kind: " << kind;
+    }
+  }
+
+  EXPECT_GT(log_count, 0U);
+  EXPECT_GT(exp_count, 0U);
+  EXPECT_GT(lgamma_count, 0U);
 }
 
 }  // namespace

@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "tiering/error.h"
-#include "tiering/go_pow.h"
+#include "tiering/go_math.h"
 #include "tiering/storage_key.h"
 #include "tiering/transition.h"
 
