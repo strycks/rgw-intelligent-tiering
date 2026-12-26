@@ -5,7 +5,7 @@ find_package(nlohmann_json 3.10 REQUIRED)
 add_library(tiering_core STATIC src/access_event.cc src/bucket_control.cc src/clock.cc
                                 src/ewma.cc src/fake_clock.cc src/go_json.cc src/go_math.cc
                                 src/interfaces.cc
-                                src/policy.cc src/rados_names.cc src/storage_key.cc
+                                src/policy.cc src/policy_json.cc src/rados_names.cc src/storage_key.cc
                                 src/socket_transition_client.cc src/store_error.cc
                                 src/strict_json.cc src/tiering_state.cc src/transition_protocol.cc)
 target_include_directories(tiering_core PUBLIC include)
