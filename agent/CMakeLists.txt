@@ -20,11 +20,15 @@ target_include_directories(fault_hooks_test PRIVATE include src)
 tiering_test(agent_test SOURCES tests/assembly_test.cc tests/config_test.cc
              tests/control_cache_test.cc tests/countersum_test.cc tests/dispatch_test.cc
              tests/fault_hooks_stub_test.cc tests/job_test.cc tests/lifecycle_edge_test.cc
+             tests/lifecycle_shutdown_test.cc tests/lifecycle_startup_test.cc
              tests/lifecycle_stop_test.cc tests/lifecycle_test.cc tests/metrics_test.cc
              tests/inspect_test.cc tests/pending_cache_test.cc
              tests/worker_test.cc tests/gc_test.cc tests/recovery_test.cc tests/transition_test.cc
              tests/lane_test.cc tests/lane_stress_test.cc tests/reaper_test.cc
-             tests/schedule_oid_test.cc tests/scheduler_scale_test.cc tests/scheduler_test.cc
+             tests/schedule_oid_test.cc tests/scheduler_scale_test.cc
+             tests/scheduler_pipeline_test.cc tests/scheduler_scale_random_test.cc
+             tests/scheduler_test.cc tests/scheduler_stop_test.cc
+             tests/scheduler_cache_test.cc tests/scheduler_guards_test.cc
              tests/object_oid_test.cc
              tests/reconcile_test.cc
              tests/reconcile_purge_test.cc

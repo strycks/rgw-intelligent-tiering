@@ -8,7 +8,10 @@ target_link_libraries(tiering_ingress PUBLIC tiering_core tiering_options)
 
 tiering_test(ingress_config_test SOURCES tests/config_test.cc LIBS tiering_ingress)
 tiering_test(ingress_control_cache_test SOURCES tests/control_cache_test.cc LIBS tiering_ingress tiering_fakes)
-tiering_test(ingress_flusher_test SOURCES tests/flusher_test.cc LIBS tiering_ingress tiering_fakes)
+tiering_test(ingress_flusher_test
+             SOURCES tests/flusher_test.cc tests/flusher_outcome_test.cc
+                     tests/flusher_control_test.cc tests/flusher_stress_test.cc
+             LIBS tiering_ingress tiering_fakes)
 tiering_test(ingress_metrics_test SOURCES tests/metrics_test.cc LIBS tiering_ingress)
 tiering_test(ingress_retry_test SOURCES tests/retry_test.cc LIBS tiering_ingress)
 tiering_test(ingress_socket_test SOURCES tests/socket_test.cc LIBS tiering_ingress)
