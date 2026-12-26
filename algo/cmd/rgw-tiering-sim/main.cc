@@ -26,7 +26,9 @@ void print_usage() {
       << "  propose  --experiment <exp.json> --category <name> --full <full.json> --out-dir <dir>\n"
       << "  recency  --experiment <exp.json> --category <name> --opt <opt.json> --out "
          "<recency.json> [--trace <trace>] [--idle-days 30,90] [--min-size-bytes 131072]\n"
-      << "  report   --run-dir <dir> --out <report.md>\n";
+      << "  report   --run-dir <dir> --out <report.md>\n"
+      << "  run      --experiment <exp.json> --out-dir <dir> [--run-id <id>] [--recency-idle-days "
+         "30,90] [--recency-min-size-bytes 131072]\n";
 }
 
 std::string flatten(std::string s) {
@@ -95,6 +97,8 @@ int main(int argc, char** argv) {
     res = tiering::algo::cli::propose_policy(argc - 1, argv + 1);
   } else if (cmd == "recency") {
     res = tiering::algo::cli::recency(argc - 1, argv + 1);
+  } else if (cmd == "run") {
+    res = tiering::algo::cli::run(argc - 1, argv + 1);
   } else if (cmd == "report") {
     res = tiering::algo::cli::report(argc - 1, argv + 1);
   } else {

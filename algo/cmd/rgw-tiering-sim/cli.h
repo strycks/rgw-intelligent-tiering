@@ -64,5 +64,6 @@ Result<void> sweep(int argc, char** argv);
 Result<void> simulate(int argc, char** argv);
 Result<void> propose_policy(int argc, char** argv);
 Result<void> recency(int argc, char** argv);
+Result<void> run(int argc, char** argv);
 Result<void> report(int argc, char** argv);
 }  // namespace tiering::algo::cli

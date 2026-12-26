@@ -30,7 +30,7 @@ target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLI
 add_executable(rgw-tiering-sim
   cmd/rgw-tiering-sim/main.cc cmd/rgw-tiering-sim/cli.cc
   cmd/rgw-tiering-sim/opt.cc cmd/rgw-tiering-sim/sweep.cc cmd/rgw-tiering-sim/simulate.cc
-  cmd/rgw-tiering-sim/propose.cc cmd/rgw-tiering-sim/recency.cc cmd/rgw-tiering-sim/report.cc)
+  cmd/rgw-tiering-sim/propose.cc cmd/rgw-tiering-sim/recency.cc cmd/rgw-tiering-sim/report.cc cmd/rgw-tiering-sim/run.cc)
 target_include_directories(rgw-tiering-sim PRIVATE src)
 target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_flags tiering_options)
 
