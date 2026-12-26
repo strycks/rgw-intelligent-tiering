@@ -62,11 +62,16 @@ bool convert(const nlohmann::json& value, T& out) {
       }
       out = static_cast<T>(number);
     } else if (value.is_number_integer()) {
-      const auto number = value.get<std::int64_t>();
-      if (!std::in_range<T>(number)) {
+      if constexpr (std::is_unsigned_v<T>) {
+        // nlohmann::json stores -0 as number_integer(0) and 0 as number_unsigned(0).
         return false;
+      } else {
+        const auto number = value.get<std::int64_t>();
+        if (!std::in_range<T>(number)) {
+          return false;
+        }
+        out = static_cast<T>(number);
       }
-      out = static_cast<T>(number);
     } else {
       return false;
     }

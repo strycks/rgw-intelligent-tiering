@@ -36,10 +36,25 @@ TEST(StrictJson, RejectsDuplicateKeysAtAnyDepth) {
 }
 
 TEST(StrictJson, RejectsNullAtAnyDepth) {
-  const auto result = parse_strict_json(R"({"a":{"b":null}})");
-  expect_invalid(result);
-  EXPECT_THAT(result.error().message, HasSubstr("\"b\""));
-  expect_invalid(parse_strict_json(R"({"a":[1,null]})"));
+  const auto nested = parse_strict_json(R"({"a":{"b":null}})");
+  expect_invalid(nested);
+  EXPECT_THAT(nested.error().message, HasSubstr("\"a.b\""));
+
+  const auto array_elem = parse_strict_json(R"({"a":[1,null]})");
+  expect_invalid(array_elem);
+  EXPECT_THAT(array_elem.error().message, HasSubstr("\"a[1]\""));
+
+  const auto nested_obj_in_array = parse_strict_json(R"({"size_categories":[{"name":null}]})");
+  expect_invalid(nested_obj_in_array);
+  EXPECT_THAT(nested_obj_in_array.error().message, HasSubstr("\"size_categories[0].name\""));
+
+  const auto nested_arrays = parse_strict_json(R"({"a":[[1,2],[null]]})");
+  expect_invalid(nested_arrays);
+  EXPECT_THAT(nested_arrays.error().message, HasSubstr("\"a[1][0]\""));
+
+  const auto empty_key = parse_strict_json(R"({"":null})");
+  expect_invalid(empty_key);
+  EXPECT_THAT(empty_key.error().message, HasSubstr("\"\""));
 }
 
 TEST(JsonFields, ReadsEverySupportedType) {
@@ -111,6 +126,9 @@ TEST(JsonFields, RejectsIntegersThatDoNotFit) {
   EXPECT_TRUE(rejects("1e3", int{}));
   EXPECT_TRUE(rejects("2147483648", std::int32_t{}));
   EXPECT_TRUE(rejects("-1", std::uint64_t{}));
+  EXPECT_TRUE(rejects("-0", std::uint64_t{}));
+  EXPECT_FALSE(rejects("0", std::uint64_t{}));
+  EXPECT_FALSE(rejects("-0", std::int64_t{}));
   EXPECT_TRUE(rejects("18446744073709551616", std::uint64_t{}));
   EXPECT_TRUE(rejects("true", int{}));
   EXPECT_FALSE(rejects("18446744073709551615", std::uint64_t{}));

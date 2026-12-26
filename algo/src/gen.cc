@@ -14,7 +14,6 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -29,6 +28,7 @@
 #include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
+#include "tiering/file_io.h"
 #include "tiering/go_json.h"
 #include "tiering/go_math.h"
 #include "tiering/strict_json.h"
@@ -415,14 +415,13 @@ Result<void> validate_generator_config(const GeneratorConfig& cfg) {
 }
 
 Result<LoadedGeneratorConfig> load_generator_config(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in.is_open()) {
-    return fail(ErrorKind::kNotFound, "read generator config " + path.string() + ": failed", errno);
+  auto content_res = read_file(path);
+  if (!content_res) {
+    return fail(content_res.error().kind,
+                "read generator config " + path.string() + ": " + content_res.error().message,
+                content_res.error().code);
   }
-  std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  if (in.bad()) {
-    return fail(ErrorKind::kTransient, "read generator config " + path.string() + ": failed", EIO);
-  }
+  const std::string& content = *content_res;
 
   auto sha_res = bytes_sha256(content);
   if (!sha_res) {

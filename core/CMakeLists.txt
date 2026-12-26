@@ -3,20 +3,21 @@ find_package(Threads REQUIRED)
 find_package(nlohmann_json 3.10 REQUIRED)
 
 add_library(tiering_core STATIC src/access_event.cc src/bucket_control.cc src/clock.cc
-                                src/ewma.cc src/fake_clock.cc src/go_json.cc src/go_math.cc
-                                src/interfaces.cc
+                                src/ewma.cc src/fake_clock.cc src/file_io.cc src/go_json.cc
+                                src/go_math.cc src/interfaces.cc
                                 src/policy.cc src/policy_json.cc src/rados_names.cc src/storage_key.cc
                                 src/socket_transition_client.cc src/store_error.cc
-                                src/strict_json.cc src/tiering_state.cc src/transition_protocol.cc)
+                                src/strict_json.cc src/text.cc src/tiering_state.cc
+                                src/transition_protocol.cc)
 target_include_directories(tiering_core PUBLIC include)
 target_link_libraries(tiering_core PUBLIC tiering_options Threads::Threads
                                           nlohmann_json::nlohmann_json)
 
 tiering_test(core_test SOURCES tests/access_event_test.cc tests/bounded_queue_test.cc
              tests/bucket_control_test.cc tests/clock_test.cc tests/error_test.cc tests/ewma_test.cc
-             tests/go_json_test.cc tests/go_math_test.cc tests/policy_test.cc
+             tests/file_io_test.cc tests/go_json_test.cc tests/go_math_test.cc tests/policy_test.cc
              tests/rados_names_test.cc tests/storage_key_test.cc tests/strict_json_test.cc
-             tests/tiering_state_test.cc
+             tests/text_test.cc tests/tiering_state_test.cc
              tests/transition_protocol_test.cc
              LIBS tiering_core)
 target_compile_definitions(core_test PRIVATE

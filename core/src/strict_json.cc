@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "tiering/strict_json.h"
 
+#include <cstddef>
 #include <expected>
 #include <format>
 #include <nlohmann/json.hpp>
@@ -17,22 +18,68 @@ namespace tiering {
 
 Result<nlohmann::json> parse_strict_json(std::string_view text) {
   using Event = nlohmann::json::parse_event_t;
-  std::vector<std::set<std::string>> open_objects;
-  std::string last_key;
+  struct Frame {
+    bool is_object = false;
+    bool has_key = false;
+    std::string key;
+    std::set<std::string> keys;
+    std::size_t index = 0;
+  };
+  std::vector<Frame> stack;
   std::string problem;
-  const auto check = [&](int /*depth*/, Event event, nlohmann::json& parsed) {
-    if (event == Event::object_start) {
-      open_objects.emplace_back();
-    } else if (event == Event::object_end) {
-      open_objects.pop_back();
-    } else if (event == Event::key) {
-      last_key = parsed.get<std::string>();
-      if (!open_objects.back().insert(last_key).second && problem.empty()) {
-        problem = std::format("duplicate field \"{}\"", last_key);
+
+  const auto current_path = [&]() {
+    std::string path;
+    bool has_segment = false;
+    for (const auto& frame : stack) {
+      if (frame.is_object) {
+        if (frame.has_key) {
+          if (has_segment) {
+            path += '.';
+          }
+          path += frame.key;
+          has_segment = true;
+        }
+      } else {
+        path += std::format("[{}]", frame.index);
+        has_segment = true;
       }
-    } else if (event == Event::value && parsed.is_null() && problem.empty()) {
-      problem = last_key.empty() ? "null is not allowed"
-                                 : std::format("null is not allowed in field \"{}\"", last_key);
+    }
+    return path;
+  };
+
+  const auto advance_parent_array = [&]() {
+    if (!stack.empty() && !stack.back().is_object) {
+      ++stack.back().index;
+    }
+  };
+
+  const auto check = [&](int /*depth*/, Event event, nlohmann::json& parsed) {
+    if (event == Event::object_start || event == Event::array_start) {
+      stack.push_back(Frame{
+          .is_object = event == Event::object_start,
+          .has_key = false,
+          .key = {},
+          .keys = {},
+          .index = 0,
+      });
+    } else if (event == Event::object_end || event == Event::array_end) {
+      stack.pop_back();
+      advance_parent_array();
+    } else if (event == Event::key) {
+      auto& frame = stack.back();
+      frame.key = parsed.get<std::string>();
+      frame.has_key = true;
+      if (!frame.keys.insert(frame.key).second && problem.empty()) {
+        problem = std::format("duplicate field \"{}\"", current_path());
+      }
+    } else if (event == Event::value) {
+      if (parsed.is_null() && problem.empty()) {
+        problem = stack.empty()
+                      ? "null is not allowed"
+                      : std::format("null is not allowed in field \"{}\"", current_path());
+      }
+      advance_parent_array();
     }
     return true;
   };

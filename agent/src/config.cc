@@ -23,6 +23,7 @@
 #include "tiering/policy_json.h"
 #include "tiering/rados_names.h"
 #include "tiering/strict_json.h"
+#include "tiering/text.h"
 
 namespace tiering::agent {
 namespace {
@@ -174,26 +175,6 @@ Result<Config> load(const std::filesystem::path& path, bool mode) {
   return c;
 }
 
-// Match strings.TrimSpace, including the non-ASCII Unicode White_Space characters.
-std::string_view trim(std::string_view line) {
-  constexpr std::string_view kSpaces[] = {
-      " ",      "\t",     "\r",     "\v",     "\f",     "\u0085", "\u00a0", "\u1680",
-      "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007",
-      "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"};
-  std::size_t before = 0;
-  do {
-    before = line.size();
-    for (auto space : kSpaces) {
-      while (line.starts_with(space)) {
-        line.remove_prefix(space.size());
-      }
-      while (line.ends_with(space)) {
-        line.remove_suffix(space.size());
-      }
-    }
-  } while (line.size() != before);
-  return line;
-}
 }  // namespace
 
 Result<Config> load_config(const std::filesystem::path& path) { return load(path, false); }
@@ -226,7 +207,7 @@ Result<std::vector<std::uint32_t>> parse_ingress_ids(const std::filesystem::path
   while (input.getline(buffer.data(), buffer.size())) {
     ++number;
     const auto length = static_cast<std::size_t>(input.gcount() - (input.eof() ? 0 : 1));
-    const auto line = trim({buffer.data(), length});
+    const auto line = trim_space({buffer.data(), length});
     if (line.empty() || line.starts_with('#')) {
       continue;
     }

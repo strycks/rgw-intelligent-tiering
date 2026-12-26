@@ -16,7 +16,6 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -26,6 +25,7 @@
 #include <vector>
 
 #include "tiering/error.h"
+#include "tiering/file_io.h"
 #include "tiering/strict_json.h"
 
 namespace tiering::algo {
@@ -405,14 +405,13 @@ Result<std::string> file_sha256(const std::filesystem::path& path) {
 }
 
 Result<TraceMeta> load_trace_meta(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in.is_open()) {
-    return fail(ErrorKind::kNotFound, "read meta " + path.string() + ": failed", errno);
+  auto content_res = read_file(path);
+  if (!content_res) {
+    return fail(content_res.error().kind,
+                "read meta " + path.string() + ": " + content_res.error().message,
+                content_res.error().code);
   }
-  std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  if (in.bad()) {
-    return fail(ErrorKind::kTransient, "read meta " + path.string() + ": failed", EIO);
-  }
+  const std::string& content = *content_res;
 
   auto parsed = parse_strict_json(content);
   if (!parsed) {
