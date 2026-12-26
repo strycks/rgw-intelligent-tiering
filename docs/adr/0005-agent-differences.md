@@ -17,3 +17,9 @@ Go counts a canceled RPC as a breaker failure and records an unknown outcome for
 transition. In C++, when the client returns `kCancelled` on stop, the worker records neither a
 breaker result nor a transition outcome metric. A local shutdown gives no evidence about
 daemon health. The worker keeps the pending lease for a canceled transition.
+
+## Holdoff while dispatching a page
+
+Go reads the clock once per page of keys and compares every key's holdoff with that time. C++ reads
+it for each key. If dispatching waits, for example for the breaker, a holdoff that ends meanwhile
+lets the key through in the same pass instead of the next one.
