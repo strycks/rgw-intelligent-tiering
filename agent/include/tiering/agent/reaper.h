@@ -68,6 +68,7 @@ class Reaper {
   std::size_t pending_len() const;
 
  private:
+  friend struct ReaperTestPeer;
   struct Item {
     std::string oid;
     std::uint64_t version = 0;

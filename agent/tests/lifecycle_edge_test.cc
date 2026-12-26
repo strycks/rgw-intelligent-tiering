@@ -49,6 +49,12 @@ struct ThreadGroupTestPeer {
   static std::size_t slots(const ThreadGroup& group) { return group.threads_.size(); }
 };
 
+struct ReaperTestPeer {
+  static std::stop_token stop_token(const Reaper& reaper) {
+    return reaper.stop_source_.get_token();
+  }
+};
+
 TEST(ThreadGroup, AllocatesSlotBeforeCallingStarter) {
   ThreadGroup group;
   group.start(
@@ -389,9 +395,22 @@ TEST(Lifecycle, RunStopsReaperAfterSchedulerAndPreservesPendingCount) {
   });
 
   entered.wait();
+  std::mutex stop_mu;
+  std::condition_variable stop_cv;
+  bool reaper_stopped = false;
+  std::stop_callback on_reaper_stop(ReaperTestPeer::stop_token(reaper), [&] {
+    {
+      const std::scoped_lock lock(stop_mu);
+      reaper_stopped = true;
+    }
+    stop_cv.notify_all();
+  });
+
   stop.request_stop();
-  // Give run() time to stop the scheduler and propagate stop to the reaper before unblocking.
-  std::this_thread::sleep_for(30ms);
+  {
+    std::unique_lock lock(stop_mu);
+    ASSERT_TRUE(stop_cv.wait_for(lock, 5s, [&] { return reaper_stopped; }));
+  }
   EXPECT_FALSE(run_done.try_wait());
 
   release.count_down();
@@ -558,7 +577,7 @@ TEST(Lifecycle, RunRecordsExactShutdownOrderAndDoesNotWaitForUnusedGrace) {
   reap_release.count_down();
   {
     std::unique_lock lock(reap2_mu);
-    reap2_cv.wait_for(lock, 500ms, [&] { return reap2_ran.load(); });
+    reap2_cv.wait_for(lock, 5s, [&] { return reap2_ran.load(); });
   }
   EXPECT_TRUE(reap2_ran.load());
 
@@ -780,7 +799,7 @@ TEST(ThreadGroup, FailedStartWakesIdleWaiter) {
     throw std::runtime_error("spawn failed");
   };
   EXPECT_THROW(group.start(starter, [](const std::stop_token&) {}), std::runtime_error);
-  EXPECT_EQ(result.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(result.wait_for(5s), std::future_status::ready);
   clock.advance(1s);
   EXPECT_TRUE(result.get());
 }

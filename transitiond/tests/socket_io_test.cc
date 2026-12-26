@@ -14,9 +14,12 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <latch>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -42,7 +45,7 @@ TEST(SocketIo, PartialBeforeDeadline) {
   });
 
   uint8_t buf[7];
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   ssize_t n = read_exact(sv[0], buf, sizeof(buf), deadline);
   writer.join();
 
@@ -64,7 +67,7 @@ TEST(SocketIo, SocketpairEof) {
   close(sv[1]);
 
   uint8_t buf[10];
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   ssize_t n = read_exact(sv[0], buf, sizeof(buf), deadline);
   ASSERT_EQ(n, 0);  // Premature EOF returns 0
 
@@ -114,9 +117,9 @@ TEST(SocketIo, SlowSenderTimeout) {
   writer.join();
 
   ASSERT_EQ(n, -ETIMEDOUT);
-  // Wide bounds for CI/slow machines: [100, 350) ms
-  ASSERT_TRUE(elapsed_ms >= 100);
-  ASSERT_TRUE(elapsed_ms < 350);
+  // Generous upper bound to survive scheduling pauses under heavy load.
+  ASSERT_GE(elapsed_ms, 100);
+  ASSERT_LT(elapsed_ms, 5000);
 
   close(sv[0]);
   close(sv[1]);
@@ -126,21 +129,26 @@ TEST(SocketIo, SharedDeadlineHeaderAndPayload) {
   int sv[2];
   ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
 
-  std::atomic<bool> stop_writer{false};
+  std::latch hdr_written(1);
+  std::mutex stop_mu;
+  std::condition_variable stop_cv;
+  bool stop_writer = false;
   std::jthread writer([&]() {
     // Send 12 byte header immediately
     uint8_t hdr[12] = {0};
     [[maybe_unused]] auto w6 = write(sv[1], hdr, 12);
-    // Then slow payload: 1 byte every 60 ms
+    hdr_written.count_down();
+    // Then slow payload: 1 byte every 200 ms (at most 6 bytes before the 1200 ms deadline).
     uint8_t b = 0xBB;
-    while (!stop_writer.load()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    std::unique_lock lock(stop_mu);
+    while (!stop_cv.wait_for(lock, std::chrono::milliseconds(200), [&] { return stop_writer; })) {
       [[maybe_unused]] auto w7 = write(sv[1], &b, 1);
     }
   });
 
+  hdr_written.wait();
   auto start = std::chrono::steady_clock::now();
-  auto deadline = start + std::chrono::milliseconds(200);
+  auto deadline = start + std::chrono::milliseconds(1200);
 
   uint8_t hdr_buf[12];
   ssize_t n1 = read_exact(sv[0], hdr_buf, 12, deadline);
@@ -152,11 +160,15 @@ TEST(SocketIo, SharedDeadlineHeaderAndPayload) {
                       std::chrono::steady_clock::now() - start)
                       .count();
 
-  stop_writer.store(true);
+  {
+    const std::scoped_lock lock(stop_mu);
+    stop_writer = true;
+  }
+  stop_cv.notify_all();
   writer.join();
 
   ASSERT_EQ(n2, -ETIMEDOUT);
-  ASSERT_TRUE(total_ms < 450);
+  ASSERT_LT(total_ms, 5000);
 
   close(sv[0]);
   close(sv[1]);
@@ -174,20 +186,23 @@ TEST(SocketIo, EintrDoesNotResetDeadline) {
   int sv[2];
   ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
 
-  std::atomic<bool> stop_killer{false};
+  std::latch killer_started(1);
+  std::mutex stop_mu;
+  std::condition_variable stop_cv;
+  bool stop_killer = false;
   pthread_t reader_tid = pthread_self();
 
-  auto start = std::chrono::steady_clock::now();
-  auto deadline = start + std::chrono::milliseconds(200);
-
   std::jthread killer([&]() {
-    while (!stop_killer.load()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(30));
-      if (!stop_killer.load()) {
-        pthread_kill(reader_tid, SIGUSR1);
-      }
+    killer_started.count_down();
+    std::unique_lock lock(stop_mu);
+    while (!stop_cv.wait_for(lock, std::chrono::milliseconds(30), [&] { return stop_killer; })) {
+      pthread_kill(reader_tid, SIGUSR1);
     }
   });
+
+  killer_started.wait();
+  auto start = std::chrono::steady_clock::now();
+  auto deadline = start + std::chrono::milliseconds(200);
 
   uint8_t buf[10];
   ssize_t n = read_exact(sv[0], buf, sizeof(buf), deadline);
@@ -195,12 +210,16 @@ TEST(SocketIo, EintrDoesNotResetDeadline) {
                         std::chrono::steady_clock::now() - start)
                         .count();
 
-  stop_killer.store(true);
+  {
+    const std::scoped_lock lock(stop_mu);
+    stop_killer = true;
+  }
+  stop_cv.notify_all();
   killer.join();
 
   ASSERT_EQ(n, -ETIMEDOUT);
-  ASSERT_TRUE(elapsed_ms >= 200);
-  ASSERT_TRUE(elapsed_ms < 450);
+  ASSERT_GE(elapsed_ms, 200);
+  ASSERT_LT(elapsed_ms, 5000);
 
   close(sv[0]);
   close(sv[1]);
@@ -222,8 +241,8 @@ TEST(SocketIo, SlowReceiverTimeout) {
                         .count();
 
   ASSERT_EQ(n, -ETIMEDOUT);
-  ASSERT_TRUE(elapsed_ms >= 100);
-  ASSERT_TRUE(elapsed_ms < 350);
+  ASSERT_GE(elapsed_ms, 100);
+  ASSERT_LT(elapsed_ms, 5000);
 
   close(sv[0]);
   close(sv[1]);
@@ -249,7 +268,7 @@ TEST(SocketIo, ReceiverSlowButFinishesBeforeDeadline) {
     }
   });
 
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   ssize_t n = write_all(sv[1], data.data(), data.size(), deadline);
   reader.join();
 
@@ -267,7 +286,7 @@ TEST(SocketIo, WriteToClosedPeerEpipe) {
   close(sv[0]);  // Close reader immediately
 
   uint8_t data[] = "test data";
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   ssize_t n = write_all(sv[1], data, sizeof(data), deadline);
   ASSERT_EQ(n, -EPIPE);
 

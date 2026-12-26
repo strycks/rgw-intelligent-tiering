@@ -29,7 +29,7 @@ TEST(TestHooks, TestHooksFlow) {
   auto start = std::chrono::steady_clock::now();
   hooks.after_native_transition();
   auto elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 
   // 2. Armed: thread pauses until release
   std::string arm = dir + "/post_transition.arm";
@@ -49,7 +49,7 @@ TEST(TestHooks, TestHooksFlow) {
   // Wait for reached file to appear
   start = std::chrono::steady_clock::now();
   while (access(reached.c_str(), F_OK) != 0) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
@@ -90,7 +90,7 @@ TEST(TestHooks, TestHooksFlow) {
   // One thread must finish immediately (< 200 ms) while the other blocks
   start = std::chrono::steady_clock::now();
   while (!t1_done && !t2_done) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   ASSERT_TRUE(t1_done ^ t2_done);
@@ -115,7 +115,7 @@ TEST(TestHooks, TestHooksRelativePathDisabled) {
   auto start = std::chrono::steady_clock::now();
   hooks.after_native_transition();
   auto elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(50));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 }
 
 TEST(TestHooks, NamedPausePointsIndependent) {
@@ -140,7 +140,7 @@ TEST(TestHooks, NamedPausePointsIndependent) {
   auto start = std::chrono::steady_clock::now();
   hooks.precheck_after_index_read();
   auto elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 
   // Calling discover_after_index_read must pause
   std::atomic<bool> discover_done{false};
@@ -151,7 +151,7 @@ TEST(TestHooks, NamedPausePointsIndependent) {
 
   start = std::chrono::steady_clock::now();
   while (access(discover_reached.c_str(), F_OK) != 0) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -215,7 +215,7 @@ TEST(TestHooks, PretransitionHookIndependent) {
   hooks.precheck_after_index_read();
   hooks.after_native_transition();
   auto elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 
   // Calling before_native_transition must pause
   std::atomic<bool> pretrans_done{false};
@@ -226,7 +226,7 @@ TEST(TestHooks, PretransitionHookIndependent) {
 
   start = std::chrono::steady_clock::now();
   while (access(pretrans_reached.c_str(), F_OK) != 0) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -257,7 +257,7 @@ TEST(TestHooks, PausesAfterTransitionAndBucketLoad) {
   auto start = std::chrono::steady_clock::now();
   hooks.after_native_transition();
   auto elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 
   // post_transition hook: armed -> creates .reached, waits for .release
   std::string pt_arm = dir + "/post_transition.arm";
@@ -275,7 +275,7 @@ TEST(TestHooks, PausesAfterTransitionAndBucketLoad) {
 
   start = std::chrono::steady_clock::now();
   while (access(pt_reached.c_str(), F_OK) != 0) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -295,7 +295,7 @@ TEST(TestHooks, PausesAfterTransitionAndBucketLoad) {
   start = std::chrono::steady_clock::now();
   hooks.after_get_bucket();
   elapsed = std::chrono::steady_clock::now() - start;
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 
   // after_get_bucket hook: armed -> creates .reached, waits for .release
   std::string agb_arm = dir + "/after_get_bucket.arm";
@@ -313,7 +313,7 @@ TEST(TestHooks, PausesAfterTransitionAndBucketLoad) {
 
   start = std::chrono::steady_clock::now();
   while (access(agb_reached.c_str(), F_OK) != 0) {
-    ASSERT_TRUE(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(50));

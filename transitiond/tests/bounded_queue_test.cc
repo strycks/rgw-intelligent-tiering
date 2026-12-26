@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <latch>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -41,11 +42,14 @@ TEST(BoundedQueue, CloseAndWake) {
   std::optional<int> pop_res;
   std::atomic<bool> popped = false;
 
+  std::latch started(1);
   std::jthread t([&]() {
+    started.count_down();
     pop_res = q.pop();
     popped = true;
   });
 
+  started.wait();
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   ASSERT_FALSE(popped);
 

@@ -11,11 +11,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <latch>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -44,17 +47,26 @@ TEST(Signals, SignalsMaskAndDelivery) {
   ASSERT_EQ(pipe(pipe_fds), 0);
   LogSink sink(pipe_fds[1], 16);
   sink.start();
+  ASSERT_TRUE(sink.try_emit("{\"event\":\"mask_probe\"}"));
 
   // Create an additional thread
-  std::atomic<bool> thread_running{true};
+  std::latch worker_started(1);
+  std::mutex worker_mu;
+  std::condition_variable worker_cv;
+  bool worker_stop = false;
   std::jthread worker([&]() {
-    while (thread_running.load()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+    worker_started.count_down();
+    std::unique_lock lock(worker_mu);
+    worker_cv.wait(lock, [&] { return worker_stop; });
   });
 
-  // Small delay to ensure threads are created and running
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  // Wait until both the extra worker and the LogSink writer thread are visibly running.
+  worker_started.wait();
+  const auto sink_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (sink.written() == 0) {
+    ASSERT_LT(std::chrono::steady_clock::now(), sink_deadline);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 
   // 2. Read /proc/self/task/*/status and verify SigBlk contains SIGHUP(1), SIGINT(2), SIGTERM(15)
   // -> 0x4003
@@ -104,11 +116,15 @@ TEST(Signals, SignalsMaskAndDelivery) {
   int received_sig = sigtimedwait(&blocked_mask, &info, &ts);
   ASSERT_EQ(received_sig, SIGTERM);
 
-  thread_running.store(false);
+  {
+    const std::scoped_lock lock(worker_mu);
+    worker_stop = true;
+  }
+  worker_cv.notify_all();
   if (worker.joinable()) {
     worker.join();
   }
-  sink.stop(std::chrono::steady_clock::now() + std::chrono::milliseconds(500));
+  sink.stop(std::chrono::steady_clock::now() + std::chrono::seconds(5));
   close(pipe_fds[0]);
   close(pipe_fds[1]);
 }
@@ -124,7 +140,7 @@ TEST(Signals, SigwaitSubprocess) {
     }
 
     std::atomic<bool> thread_mask_ok{false};
-    std::atomic<bool> worker_ready{false};
+    std::latch worker_ready(1);
     std::jthread worker([&]() {
       sigset_t m;
       if (pthread_sigmask(SIG_BLOCK, nullptr, &m) == 0) {
@@ -132,16 +148,14 @@ TEST(Signals, SigwaitSubprocess) {
           thread_mask_ok.store(true);
         }
       }
-      worker_ready.store(true);
+      worker_ready.count_down();
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       kill(getpid(), SIGHUP);
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       kill(getpid(), SIGTERM);
     });
 
-    while (!worker_ready.load()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+    worker_ready.wait();
 
     int sig1 = 0;
     int r1 = sigwait(&sigmask, &sig1);

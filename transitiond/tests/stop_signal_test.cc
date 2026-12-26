@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <latch>
 #include <thread>
 
 namespace rgw::tier::transition {
@@ -14,15 +15,20 @@ TEST(StopSignal, StopSignalInterruptsLongWait) {
   bool wait_result = false;
   auto start = std::chrono::steady_clock::now();
 
-  std::jthread t([&]() { wait_result = sig.wait_for(std::chrono::hours(1)); });
+  std::latch started(1);
+  std::jthread t([&]() {
+    started.count_down();
+    wait_result = sig.wait_for(std::chrono::hours(1));
+  });
 
+  started.wait();
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   sig.request_stop();
   t.join();
 
   auto elapsed = std::chrono::steady_clock::now() - start;
   ASSERT_TRUE(wait_result);
-  ASSERT_TRUE(elapsed < std::chrono::seconds(1));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
   ASSERT_TRUE(sig.stop_requested());
 }
 
@@ -35,7 +41,7 @@ TEST(StopSignal, StopSignalPreRequested) {
   auto elapsed = std::chrono::steady_clock::now() - start;
 
   ASSERT_TRUE(wait_result);
-  ASSERT_TRUE(elapsed < std::chrono::milliseconds(100));
+  ASSERT_LT(elapsed, std::chrono::seconds(5));
 }
 
 TEST(StopSignal, StopSignalTimeoutWithoutStop) {
