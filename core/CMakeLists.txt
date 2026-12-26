@@ -39,3 +39,12 @@ target_link_libraries(rgw-tier-transition-cli PRIVATE transition_flags)
 add_test(NAME TransitionCli.OutputAndExitCodes
          COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/transition_cli_test.py
                  $<TARGET_FILE:rgw-tier-transition-cli>)
+
+add_library(transition_ramp STATIC tools/ramp_input.cc tools/ramp_runner.cc tools/ramp_summary.cc)
+target_link_libraries(transition_ramp PUBLIC transition_flags)
+add_executable(rgw-tier-transition-ramp tools/ramp.cc)
+target_link_libraries(rgw-tier-transition-ramp PRIVATE transition_ramp)
+tiering_test(ramp_test SOURCES tests/ramp_test.cc LIBS transition_ramp)
+add_test(NAME RampCli.InputAndSummary
+         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/ramp_cli_test.py
+                 $<TARGET_FILE:rgw-tier-transition-ramp>)

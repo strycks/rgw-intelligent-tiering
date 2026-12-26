@@ -13,6 +13,9 @@ to case, lets the last of two equal keys win, and replaces invalid UTF-8. The Go
 All C++ components read configuration through `strict_json.h`. Field names, types, defaults and
 limits stay the same, and unknown fields and trailing data are still errors. In addition, these are
 errors everywhere: a field name in the wrong case, a duplicate key, `null`, and invalid UTF-8.
+The `rgw-tier-transition-ramp` JSON Lines input likewise requires the exact field names
+`bucket`, `bucket_id`, `tenant`, `object`, `version_id`, and `target`, and rejects non-object
+lines (such as `null`) and invalid UTF-8; numbers on the command line have no digit separators.
 
 **Reason:** Each of these is a mistake in the file, and Go hides it. One reader for all components
 also means one set of rules. A file that follows the documented format works with both versions.
