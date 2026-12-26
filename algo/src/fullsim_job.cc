@@ -5,11 +5,14 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "tiering/algo/artifact.h"
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fullsim.h"
 #include "tiering/error.h"
@@ -235,6 +238,50 @@ Result<JobResult> evaluate_job(std::int64_t today, std::string_view obj_id, SimS
       .k = k,
       .score = *score,
   };
+}
+
+std::vector<Candidate> build_candidate_list(const Policy& base, std::span<const CandidateA> top_k) {
+  const std::size_t num_tiers = base.tiers.size();
+  const std::size_t theta_len = num_tiers > 0 ? num_tiers - 1 : 0;
+  std::vector<double> base_thetas(theta_len, 0.0);
+  for (std::size_t j = 0; j < theta_len; ++j) {
+    base_thetas[j] = base.tiers[j].min_score;
+  }
+
+  std::string base_id =
+      format_candidate_id(base.ewma_alpha, base_thetas, base.min_object_size_bytes);
+  std::vector<Candidate> res;
+  res.reserve(1 + top_k.size());
+  res.push_back(Candidate{
+      .id = base_id,
+      .alpha = base.ewma_alpha,
+      .theta = std::move(base_thetas),
+      .min_object_size_bytes = base.min_object_size_bytes,
+      .defer_days = base.defer_days,
+      .max_eval_horizon_days = base.max_eval_horizon_days,
+      .is_baseline = true,
+  });
+
+  std::unordered_set<std::string> seen;
+  seen.reserve(1 + top_k.size());
+  seen.insert(std::move(base_id));
+
+  for (const CandidateA& cand : top_k) {
+    std::string id = format_candidate_id(cand.alpha, cand.theta, 0);
+    if (!seen.insert(id).second) {
+      continue;
+    }
+    res.push_back(Candidate{
+        .id = std::move(id),
+        .alpha = cand.alpha,
+        .theta = cand.theta,
+        .min_object_size_bytes = 0,
+        .defer_days = base.defer_days,
+        .max_eval_horizon_days = base.max_eval_horizon_days,
+        .is_baseline = false,
+    });
+  }
+  return res;
 }
 
 }  // namespace tiering::algo

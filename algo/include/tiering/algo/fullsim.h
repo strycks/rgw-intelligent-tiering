@@ -211,4 +211,8 @@ Result<RunCandidateOutput> run_candidate(const Dataset& ds, const PreprocessedDa
 Result<FullSimulationOutput> run_full_simulation(const Dataset& ds, const SimulationConfig& cfg,
                                                  std::span<const Candidate> candidates);
 
+// Builds the deduplicated candidate list with the baseline first (keeping its
+// min_object_size_bytes) followed by each unique top_k candidate with min_object_size_bytes = 0.
+std::vector<Candidate> build_candidate_list(const Policy& base, std::span<const CandidateA> top_k);
+
 }  // namespace tiering::algo

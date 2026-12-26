@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "fullsim_test_helpers.h"
+#include "tiering/algo/artifact.h"
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fullsim.h"
 #include "tiering/ewma.h"
@@ -229,6 +230,115 @@ TEST(FullSim, BuildPolicyDoesNotMutateBaseAndOverridesPositiveFieldsOnly) {
       .is_baseline = false,
   };
   EXPECT_FALSE(build_policy(base, cand_bad_order).has_value());
+}
+
+TEST(FullSim, BuildCandidateListPutsBaselineFirstAndDeduplicates) {
+  const auto make_expected = []() {
+    return Policy{
+        .ewma_alpha = 0.3,
+        .tiers =
+            {
+                Tier{.storage_class = "STANDARD", .also_matches = {"HOT"}, .min_score = 0.5},
+                Tier{.storage_class = "COLD", .also_matches = {}, .min_score = 0.0},
+            },
+        .min_object_size_bytes = 4096,
+        .defer_days = 2,
+        .max_eval_horizon_days = 60,
+    };
+  };
+  const Policy base = make_expected();
+
+  // Reversed ranking order with valid original IDs at m=123 and m=456 for identical alpha/theta.
+  const std::vector<CandidateA> top_k{
+      CandidateA{.id = format_candidate_id(0.8, std::vector<double>{0.2}, 123),
+                 .alpha = 0.8,
+                 .theta = {0.2},
+                 .min_object_size_bytes = 123,
+                 .feasible = true,
+                 .violation = 0.0,
+                 .feasible_test = true,
+                 .train = {},
+                 .test = {}},
+      CandidateA{.id = format_candidate_id(0.5, std::vector<double>{0.6}, 123),
+                 .alpha = 0.5,
+                 .theta = {0.6},
+                 .min_object_size_bytes = 123,
+                 .feasible = true,
+                 .violation = 0.0,
+                 .feasible_test = true,
+                 .train = {},
+                 .test = {}},
+      CandidateA{.id = format_candidate_id(0.5, std::vector<double>{0.6}, 456),
+                 .alpha = 0.5,
+                 .theta = {0.6},
+                 .min_object_size_bytes = 456,
+                 .feasible = true,
+                 .violation = 0.0,
+                 .feasible_test = true,
+                 .train = {},
+                 .test = {}},
+      CandidateA{.id = format_candidate_id(0.3, std::vector<double>{0.5}, 123),
+                 .alpha = 0.3,
+                 .theta = {0.5},
+                 .min_object_size_bytes = 123,
+                 .feasible = true,
+                 .violation = 0.0,
+                 .feasible_test = true,
+                 .train = {},
+                 .test = {}},
+  };
+
+  const std::vector<Candidate> expected{
+      Candidate{.id = format_candidate_id(0.3, std::vector<double>{0.5}, 4096),
+                .alpha = 0.3,
+                .theta = {0.5},
+                .min_object_size_bytes = 4096,
+                .defer_days = 2,
+                .max_eval_horizon_days = 60,
+                .is_baseline = true},
+      Candidate{.id = format_candidate_id(0.8, std::vector<double>{0.2}, 0),
+                .alpha = 0.8,
+                .theta = {0.2},
+                .min_object_size_bytes = 0,
+                .defer_days = 2,
+                .max_eval_horizon_days = 60,
+                .is_baseline = false},
+      Candidate{.id = format_candidate_id(0.5, std::vector<double>{0.6}, 0),
+                .alpha = 0.5,
+                .theta = {0.6},
+                .min_object_size_bytes = 0,
+                .defer_days = 2,
+                .max_eval_horizon_days = 60,
+                .is_baseline = false},
+      Candidate{.id = format_candidate_id(0.3, std::vector<double>{0.5}, 0),
+                .alpha = 0.3,
+                .theta = {0.5},
+                .min_object_size_bytes = 0,
+                .defer_days = 2,
+                .max_eval_horizon_days = 60,
+                .is_baseline = false},
+  };
+
+  const std::vector<Candidate> list = build_candidate_list(base, top_k);
+  EXPECT_EQ(base, make_expected());
+  EXPECT_EQ(list, expected);
+
+  // When baseline already has min_object_size_bytes == 0, matching top_k entry is deduplicated.
+  Policy zero_base = base;
+  zero_base.min_object_size_bytes = 0;
+  const std::vector<Candidate> expected_zero{
+      Candidate{.id = format_candidate_id(0.3, std::vector<double>{0.5}, 0),
+                .alpha = 0.3,
+                .theta = {0.5},
+                .min_object_size_bytes = 0,
+                .defer_days = 2,
+                .max_eval_horizon_days = 60,
+                .is_baseline = true},
+      expected[1],
+      expected[2],
+  };
+  const std::vector<Candidate> list_zero = build_candidate_list(zero_base, top_k);
+  EXPECT_EQ(list_zero, expected_zero);
 }
 }  // namespace
 }  // namespace tiering::algo
