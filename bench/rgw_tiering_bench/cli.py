@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import signal
 import sys
 import threading
@@ -13,10 +14,12 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .compare import run_compare
-from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, ConfigError, load_config
+from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, Config, ConfigError, load_config
 from .export import ExportError, export_run
 from .pack import PackError, pack_run
 from .phases import Recorder
+from .runner import Runner
+from .warp import Boto3S3Lister, WarpError, get_s3_credentials, run_get, run_put
 
 USAGE = """\
 Usage: rgw-tiering-bench <subcommand> [flags]
@@ -189,11 +192,109 @@ def _run_compare(
     return code
 
 
+def _resolve_system(cfg: Config, run_dir: Path) -> str:
+    sys_name = cfg.system
+    m_path = run_dir / "manifest.json"
+    if m_path.is_file():
+        try:
+            data = json.loads(m_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("system"), str) and data["system"]:
+                sys_name = data["system"]
+        except (OSError, ValueError):
+            pass
+    return sys_name or "agent"
+
+
+def _parse_common_flags(prog: str, args: list[str], err: TextIO) -> tuple[str, str] | None:
+    parser = _ArgParser(err, prog)
+    parser.add_argument("--config", default="bench.json")
+    parser.add_argument("--run", dest="run_id", default="")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return None
+    if not ns.run_id:
+        err.write("--run <RUN_ID> is required\n")
+        return None
+    return str(ns.config), str(ns.run_id)
+
+
+def _run_warp_put(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parsed = _parse_common_flags("rgw-tiering-bench warp put", args, err)
+    if parsed is None:
+        return EXIT_USAGE
+    cfg_path, run_id = parsed
+    try:
+        creds = get_s3_credentials()
+        cfg = load_config(cfg_path)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    run_dir = Path(cfg.evidence_root) / run_id
+    runner = Runner(run_dir)
+    rec = Recorder(run_dir)
+    lister = Boto3S3Lister(
+        cfg.s3_endpoints[0], cfg.s3_region, creds.access_key_id, creds.secret_access_key
+    )
+    try:
+        run_put(cfg, run_dir, runner, rec, lister, stderr=err, stop_event=stop_event)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    except (WarpError, OSError) as exc:
+        err.write(f"warp put error: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
+def _run_warp_get(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parsed = _parse_common_flags("rgw-tiering-bench warp get", args, err)
+    if parsed is None:
+        return EXIT_USAGE
+    cfg_path, run_id = parsed
+    try:
+        get_s3_credentials()
+        cfg = load_config(cfg_path)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    run_dir = Path(cfg.evidence_root) / run_id
+    if _resolve_system(cfg, run_dir) == "lifecycle":
+        err.write("warp get is not supported for system lifecycle (settle-only)\n")
+        return EXIT_USAGE
+    runner = Runner(run_dir)
+    rec = Recorder(run_dir)
+    try:
+        run_get(cfg, run_dir, runner, rec, stderr=err, stop_event=stop_event)
+    except ConfigError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    except (WarpError, OSError) as exc:
+        err.write(f"warp get error: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
 _HANDLERS: dict[str, Handler] = {
     "compare": _run_compare,
     "export": _run_export,
     "mark": _run_mark,
     "pack": _run_pack,
+    "warp get": _run_warp_get,
+    "warp put": _run_warp_put,
 }
 
 
@@ -234,7 +335,15 @@ def run_cli(
             return _run_mark(rest, out, err, stop_event=stop_event)
         if subcmd == "compare":
             return _run_compare(rest, out, err, stop_event=stop_event)
-        return handler(rest, out, err)
+        if subcmd == "warp put":
+            return _run_warp_put(rest, out, err, stop_event=stop_event)
+        if subcmd == "warp get":
+            return _run_warp_get(rest, out, err, stop_event=stop_event)
+        try:
+            return handler(rest, out, err)
+        except KeyboardInterrupt:
+            err.write("interrupted\n")
+            return EXIT_RUNTIME
 
 
 def main() -> None:

@@ -9,6 +9,7 @@ version = "0.1.0"
 description = "Pilot benchmark harness and tooling for RGW intelligent tiering"
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.34",
     "zstandard>=0.22",
 ]
 
@@ -49,5 +50,5 @@ disallow_untyped_defs = true
 files = ["rgw_tiering_bench", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["zstandard", "zstandard.*"]
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "zstandard", "zstandard.*"]
 ignore_missing_imports = true
