@@ -240,6 +240,17 @@ class Chain:
     def today(self):
         return int(time.time()) // self.pools.day_seconds
 
+    def fresh_day(self):
+        """Reserve enough of the current day to issue a burst and observe its flush."""
+        seconds = self.pools.day_seconds
+        wait_until(
+            lambda: time.time() % seconds < seconds / 2,
+            timeout=seconds,
+            interval=0.1,
+            description="first half of a day",
+        )
+        return self.today
+
     def wait_closed(self, day):
         """Wait through the configured grace period before a closed-day scan."""
         seconds = self.pools.day_seconds
