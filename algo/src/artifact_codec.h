@@ -67,6 +67,9 @@ class JsonEncoder {
     fields_.emplace_back(std::string(key), encode_value(*value));
   }
 
+  void raw_json(std::string_view key, const std::string& value);
+
+  const std::optional<Error>& error() const noexcept { return error_; }
   GoJson finish() { return GoJson::object(std::move(fields_)); }
 
  private:
@@ -102,6 +105,7 @@ class JsonEncoder {
   }
 
   GoJson::Object fields_;
+  std::optional<Error> error_;
 };
 
 class JsonDecoder {
@@ -145,6 +149,21 @@ class JsonDecoder {
         return;
       }
       out = std::move(inner);
+    }
+  }
+
+  void raw_json(std::string_view key, std::string& out) {
+    const nlohmann::json* raw = take(key);
+    if (raw == nullptr) {
+      reject(key, "is missing");
+      return;
+    }
+    if (raw->is_null()) {
+      reject(key, "cannot be null");
+      return;
+    }
+    if (!error_) {
+      out = raw->dump();
     }
   }
 

@@ -1,0 +1,95 @@
+{
+  "schema": "rgw-tiering-algo/manifest/v4",
+  "run_id": "GOLDEN_2tier_infeasible",
+  "simulator_revision": "unknown",
+  "vcs_modified": null,
+  "compiler": "GNU 13.3.0",
+  "tiers": [
+    "STANDARD",
+    "COLD"
+  ],
+  "base_defer_days": 1,
+  "base_max_eval_horizon_days": 30,
+  "experiment_resolved": {
+    "schema": "rgw-tiering-algo/experiment/v3",
+    "generator_config": "/golden/2tier_infeasible/inputs/gen.json",
+    "cost": "/golden/2tier_infeasible/inputs/cost.json",
+    "base_policy": "/golden/2tier_infeasible/inputs/policy.json",
+    "size_categories": [
+      {
+        "name": "4KiB",
+        "size_bytes": 4096
+      },
+      {
+        "name": "1GiB",
+        "size_bytes": 1073741824
+      }
+    ],
+    "warmup_days": 1,
+    "split_day": 6,
+    "objective": {
+      "minimize": "total_cost",
+      "constraints": [
+        {
+          "metric": "mean_latency_ms",
+          "max": 1
+        }
+      ]
+    },
+    "alpha_grid": [
+      0.5
+    ],
+    "refine_rounds": 0,
+    "refine_top": 1,
+    "refine_points": 2,
+    "theta_grid": {
+      "min": 0.1,
+      "max": 2,
+      "rel_step": 1,
+      "max_points": 10,
+      "extra": [
+        0.5
+      ]
+    },
+    "k_per_alpha": 2,
+    "top_k": 2,
+    "cd": {
+      "restarts": 1,
+      "max_rounds": 1,
+      "seed": 7
+    },
+    "workers": 1,
+    "max_objects": 100,
+    "max_records": 10000
+  },
+  "inputs": {
+    "base_policy": {
+      "path": "/golden/2tier_infeasible/inputs/policy.json",
+      "sha256": "a11683f436f787bb4bc5372db16980910cfbd6db8f96a303b5f1e440c3a263f3"
+    },
+    "cost": {
+      "path": "/golden/2tier_infeasible/inputs/cost.json",
+      "sha256": "115a3f677310e76203d0687dd78d7af2b55466c006f49221d70e83a4842aed84"
+    },
+    "experiment": {
+      "path": "/golden/2tier_infeasible/inputs/exp.json",
+      "sha256": "5b4cf223248cc059cb5caccc5c250cab1748e2bbda98974128a3786b8dc2a289"
+    },
+    "generator_config": {
+      "path": "/golden/2tier_infeasible/inputs/gen.json",
+      "sha256": "62facabc3879b450d7c20f49a4a04b7cd2f853b9968b09712f8f359a72f7f62a"
+    },
+    "trace": {
+      "path": "/golden/2tier_infeasible/out/trace/trace.csv.gz",
+      "sha256": "d5022efa27ad6fbd73660f1e7f79cd158f162c14d6362a9d5047a85396dbb357"
+    },
+    "trace_meta": {
+      "path": "/golden/2tier_infeasible/out/trace/trace.meta.json",
+      "sha256": "d45e72695bd4d6a01239593e8cd1338bef4facc593a67dc7926566deea94b9d4"
+    }
+  },
+  "cost_source": "synthetic test cost model",
+  "cost_unit": "cu",
+  "cost_unit_note": "test units",
+  "cost_example": true
+}

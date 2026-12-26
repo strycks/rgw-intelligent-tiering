@@ -38,4 +38,10 @@ Result<ProposalResult> propose(const Experiment* exp, const FullData& full,
 Result<void> write_proposal(const std::filesystem::path& out_dir, const ProposalData& prop_data,
                             const Policy* prop_policy);
 
+// Constructs a manifest/v4 artifact with build-time git/compiler metadata and input SHA-256 hashes.
+Result<ManifestData> generate_manifest(std::string_view run_id,
+                                       const std::filesystem::path& exp_path, const Experiment& exp,
+                                       const CostModel& cm, const Policy& base_policy,
+                                       const std::filesystem::path& trace_meta_path);
+
 }  // namespace tiering::algo

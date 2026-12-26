@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "tiering/algo/config.h"
 #include "tiering/error.h"
 
 namespace tiering::algo {
@@ -27,6 +28,7 @@ inline constexpr std::string_view kSchemaPaybackV1 = "rgw-tiering-algo/payback/v
 inline constexpr std::string_view kSchemaPaybackV2 = "rgw-tiering-algo/payback/v2";
 inline constexpr std::string_view kSchemaTraceSummaryV2 = "rgw-tiering-algo/trace_summary/v2";
 inline constexpr std::string_view kSchemaRecencyV1 = "rgw-tiering-algo/recency/v1";
+inline constexpr std::string_view kSchemaManifestV4 = "rgw-tiering-algo/manifest/v4";
 
 // Formats candidate parameters into the canonical ID "a=<alpha>;t=<theta,...>;m=<m>" using Go's
 // strconv.FormatFloat(x, 'g', -1, 64) representation for alpha and each theta.
@@ -314,6 +316,36 @@ struct ProposalData {
   bool operator==(const ProposalData&) const = default;
 };
 
+struct ManifestInputItem {
+  std::string path;
+  std::string sha256;
+
+  bool operator==(const ManifestInputItem&) const = default;
+};
+
+struct ManifestData {
+  std::string schema;
+  std::string run_id;
+  std::string simulator_revision;
+  std::optional<bool> vcs_modified;
+  std::string compiler;
+  std::vector<std::string> tiers;
+  std::int64_t base_defer_days = 0;
+  std::int64_t base_max_eval_horizon_days = 0;
+  // Raw JSON document matching Go's json.RawMessage.
+  std::string experiment_resolved;
+  std::map<std::string, ManifestInputItem> inputs;
+  std::string cost_source;
+  std::string cost_unit;
+  std::string cost_unit_note;
+  bool cost_example = false;
+
+  bool operator==(const ManifestData&) const = default;
+};
+
+// Parses and validates manifest.experiment_resolved and ensures its file paths are absolute.
+Result<Experiment> resolved_experiment(const ManifestData& data);
+
 enum class MetricsLayer {
   kA,  // tier_fraction must be present with length T.
   kB,  // tier_fraction must be null.
@@ -329,6 +361,7 @@ Result<void> validate_artifact(const FullData& data);
 Result<void> validate_artifact(const ProposalData& data);
 Result<void> validate_artifact(const PaybackData& data);
 Result<void> validate_artifact(const TraceSummaryData& data);
+Result<void> validate_artifact(const ManifestData& data);
 
 // Serializes an artifact to indented Go-compatible JSON with a trailing newline.
 // Fails with ErrorKind::kInvalid if any floating-point value is NaN or infinite.
@@ -339,6 +372,7 @@ Result<std::string> encode_artifact(const FullData& data);
 Result<std::string> encode_artifact(const ProposalData& data);
 Result<std::string> encode_artifact(const PaybackData& data);
 Result<std::string> encode_artifact(const TraceSummaryData& data);
+Result<std::string> encode_artifact(const ManifestData& data);
 
 // Encodes and atomically writes an artifact to `path` via a temp file in the same directory.
 Result<void> write_artifact(const std::filesystem::path& path, const OPTData& data);
@@ -348,6 +382,7 @@ Result<void> write_artifact(const std::filesystem::path& path, const FullData& d
 Result<void> write_artifact(const std::filesystem::path& path, const ProposalData& data);
 Result<void> write_artifact(const std::filesystem::path& path, const PaybackData& data);
 Result<void> write_artifact(const std::filesystem::path& path, const TraceSummaryData& data);
+Result<void> write_artifact(const std::filesystem::path& path, const ManifestData& data);
 
 // Strictly parses, checks `expected_schema` (when non-empty), and validates an artifact document.
 template <typename T>
@@ -371,6 +406,8 @@ extern template Result<PaybackData> parse_artifact<PaybackData>(std::string_view
                                                                 std::string_view expected_schema);
 extern template Result<TraceSummaryData> parse_artifact<TraceSummaryData>(
     std::string_view text, std::string_view expected_schema);
+extern template Result<ManifestData> parse_artifact<ManifestData>(std::string_view text,
+                                                                  std::string_view expected_schema);
 extern template Result<OPTData> read_artifact<OPTData>(const std::filesystem::path& path,
                                                        std::string_view expected_schema);
 extern template Result<RecencyData> read_artifact<RecencyData>(const std::filesystem::path& path,
@@ -385,5 +422,7 @@ extern template Result<PaybackData> read_artifact<PaybackData>(const std::filesy
                                                                std::string_view expected_schema);
 extern template Result<TraceSummaryData> read_artifact<TraceSummaryData>(
     const std::filesystem::path& path, std::string_view expected_schema);
+extern template Result<ManifestData> read_artifact<ManifestData>(const std::filesystem::path& path,
+                                                                 std::string_view expected_schema);
 
 }  // namespace tiering::algo

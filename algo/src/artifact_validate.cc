@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <map>
@@ -13,6 +14,7 @@
 
 #include "artifact_codec.h"
 #include "tiering/algo/artifact.h"
+#include "tiering/algo/config.h"
 #include "tiering/error.h"
 
 namespace tiering::algo {
@@ -499,6 +501,55 @@ Result<void> validate_artifact(const TraceSummaryData& data) {
   win_sum.add(data.accesses_by_window.train);
   win_sum.add(data.accesses_by_window.test);
   return check_sum_matches(win_sum, "warmup+train+test", "total_accesses", data.total_accesses);
+}
+
+Result<Experiment> resolved_experiment(const ManifestData& data) {
+  auto exp = parse_experiment(data.experiment_resolved, "manifest.json");
+  if (!exp) {
+    return fail(exp.error().kind, std::format("experiment_resolved: {}", exp.error().message),
+                exp.error().code);
+  }
+  const auto check_abs = [](std::string_view field, const std::string& p) -> Result<void> {
+    if (!p.empty() && !std::filesystem::path(p).is_absolute()) {
+      return fail(ErrorKind::kInvalid,
+                  std::format("experiment_resolved.{}: path not absolute: {}", field, p));
+    }
+    return {};
+  };
+  if (auto ok = check_abs("trace", exp->trace); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (auto ok = check_abs("generator_config", exp->generator_config); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (auto ok = check_abs("cost", exp->cost); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (auto ok = check_abs("base_policy", exp->base_policy); !ok) {
+    return std::unexpected(ok.error());
+  }
+  return exp;
+}
+
+Result<void> validate_artifact(const ManifestData& data) {
+  if (data.schema != kSchemaManifestV4) {
+    const std::string msg =
+        std::format("schema mismatch: got \"{}\", expected \"{}\"", data.schema, kSchemaManifestV4);
+    return fail(ErrorKind::kInvalid, msg);
+  }
+  if (data.tiers.size() < 2) {
+    return fail(ErrorKind::kInvalid,
+                std::format("tiers must have >= 2 elements, got {}", data.tiers.size()));
+  }
+  for (const std::string_view req : {"experiment", "cost", "base_policy", "trace", "trace_meta"}) {
+    if (!data.inputs.contains(std::string(req))) {
+      return fail(ErrorKind::kInvalid, std::format("inputs[\"{}\"]: missing required input", req));
+    }
+  }
+  if (auto exp = resolved_experiment(data); !exp) {
+    return std::unexpected(exp.error());
+  }
+  return {};
 }
 
 }  // namespace tiering::algo

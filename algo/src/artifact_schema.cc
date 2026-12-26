@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "artifact_codec.h"
@@ -15,6 +18,79 @@
 
 namespace tiering::algo {
 namespace artifact_detail {
+
+namespace {
+
+Result<GoJson> ordered_json_to_go_json(const nlohmann::ordered_json& node) {
+  if (node.is_null()) {
+    return GoJson(nullptr);
+  }
+  if (node.is_boolean()) {
+    return GoJson(node.get<bool>());
+  }
+  if (node.is_number_unsigned()) {
+    return GoJson(node.get<std::uint64_t>());
+  }
+  if (node.is_number_integer()) {
+    const auto val = node.get<std::int64_t>();
+    // nlohmann::json represents -0 as signed integer 0 and +0 as unsigned integer 0.
+    if (val == 0) {
+      return GoJson(-0.0);
+    }
+    return GoJson(val);
+  }
+  if (node.is_number_float()) {
+    return GoJson(node.get<double>());
+  }
+  if (node.is_string()) {
+    return GoJson(node.get<std::string>());
+  }
+  if (node.is_array()) {
+    GoJson::Array items;
+    items.reserve(node.size());
+    for (const auto& elem : node) {
+      auto converted = ordered_json_to_go_json(elem);
+      if (!converted) {
+        return std::unexpected(converted.error());
+      }
+      items.push_back(std::move(*converted));
+    }
+    return GoJson::array(std::move(items));
+  }
+  if (node.is_object()) {
+    GoJson::Object entries;
+    entries.reserve(node.size());
+    for (const auto& [k, v] : node.items()) {
+      auto converted = ordered_json_to_go_json(v);
+      if (!converted) {
+        return std::unexpected(converted.error());
+      }
+      entries.emplace_back(k, std::move(*converted));
+    }
+    return GoJson::object(std::move(entries));
+  }
+  return fail(ErrorKind::kInvalid, "unsupported JSON value type");
+}
+
+}  // namespace
+
+void JsonEncoder::raw_json(std::string_view key, const std::string& value) {
+  if (error_) {
+    return;
+  }
+  const auto parsed = nlohmann::ordered_json::parse(value, nullptr, /*allow_exceptions=*/false);
+  if (parsed.is_discarded()) {
+    error_ = Error{.kind = ErrorKind::kInvalid,
+                   .message = std::format("field \"{}\" contains invalid raw JSON", key)};
+    return;
+  }
+  auto converted = ordered_json_to_go_json(parsed);
+  if (!converted) {
+    error_ = converted.error();
+    return;
+  }
+  fields_.emplace_back(std::string(key), std::move(*converted));
+}
 
 template <typename Visitor, typename T>
 void describe(Visitor& v, T& value) {
@@ -278,12 +354,39 @@ void describe(Visitor& v, ProposalData& s) {
   v.nullable("train_ties_with_chosen", s.train_ties_with_chosen);
 }
 
+template <typename Visitor>
+void describe(Visitor& v, ManifestInputItem& s) {
+  v.field("path", s.path);
+  v.field("sha256", s.sha256);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, ManifestData& s) {
+  v.field("schema", s.schema);
+  v.field("run_id", s.run_id);
+  v.field("simulator_revision", s.simulator_revision);
+  v.nullable("vcs_modified", s.vcs_modified);
+  v.field("compiler", s.compiler);
+  v.field("tiers", s.tiers);
+  v.field("base_defer_days", s.base_defer_days);
+  v.field("base_max_eval_horizon_days", s.base_max_eval_horizon_days);
+  v.raw_json("experiment_resolved", s.experiment_resolved);
+  v.field("inputs", s.inputs);
+  v.field("cost_source", s.cost_source);
+  v.field("cost_unit", s.cost_unit);
+  v.field("cost_unit_note", s.cost_unit_note);
+  v.field("cost_example", s.cost_example);
+}
+
 namespace {
 
 template <typename T>
 Result<std::string> encode_json_text(const T& value) {
   JsonEncoder encoder;
   describe(encoder, const_cast<T&>(value));
+  if (const auto& err = encoder.error(); err.has_value()) {
+    return std::unexpected(*err);
+  }
   auto dumped = go_json_dump(encoder.finish(), /*indent=*/true, /*escape_html=*/true);
   if (!dumped) {
     return std::unexpected(dumped.error());
@@ -315,6 +418,13 @@ Result<T> parse_json_text(std::string_view text, std::string_view expected_schem
   describe(decoder, out);
   if (auto ok = decoder.finish(); !ok) {
     return std::unexpected(ok.error());
+  }
+  if constexpr (std::is_same_v<T, ManifestData>) {
+    // Preserve key order inside the raw experiment_resolved document.
+    const auto ordered = nlohmann::ordered_json::parse(text, nullptr, /*allow_exceptions=*/false);
+    if (!ordered.is_discarded() && ordered.contains("experiment_resolved")) {
+      out.experiment_resolved = ordered.at("experiment_resolved").dump();
+    }
   }
   if (!expected_schema.empty() && out.schema != expected_schema) {
     return fail(ErrorKind::kInvalid, std::format("schema mismatch: expected \"{}\", got \"{}\"",
@@ -358,6 +468,10 @@ Result<std::string> encode_artifact(const TraceSummaryData& data) {
   return artifact_detail::encode_json_text(data);
 }
 
+Result<std::string> encode_artifact(const ManifestData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
 Result<void> write_artifact(const std::filesystem::path& path, const OPTData& data) {
   return artifact_detail::write_json_file(path, data);
 }
@@ -383,6 +497,10 @@ Result<void> write_artifact(const std::filesystem::path& path, const PaybackData
 }
 
 Result<void> write_artifact(const std::filesystem::path& path, const TraceSummaryData& data) {
+  return artifact_detail::write_json_file(path, data);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const ManifestData& data) {
   return artifact_detail::write_json_file(path, data);
 }
 
@@ -414,6 +532,8 @@ template Result<PaybackData> parse_artifact<PaybackData>(std::string_view text,
                                                          std::string_view expected_schema);
 template Result<TraceSummaryData> parse_artifact<TraceSummaryData>(
     std::string_view text, std::string_view expected_schema);
+template Result<ManifestData> parse_artifact<ManifestData>(std::string_view text,
+                                                           std::string_view expected_schema);
 template Result<OPTData> read_artifact<OPTData>(const std::filesystem::path& path,
                                                 std::string_view expected_schema);
 template Result<RecencyData> read_artifact<RecencyData>(const std::filesystem::path& path,
@@ -428,5 +548,7 @@ template Result<PaybackData> read_artifact<PaybackData>(const std::filesystem::p
                                                         std::string_view expected_schema);
 template Result<TraceSummaryData> read_artifact<TraceSummaryData>(const std::filesystem::path& path,
                                                                   std::string_view expected_schema);
+template Result<ManifestData> read_artifact<ManifestData>(const std::filesystem::path& path,
+                                                          std::string_view expected_schema);
 
 }  // namespace tiering::algo

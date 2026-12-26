@@ -1,0 +1,103 @@
+{
+  "schema": "rgw-tiering-algo/manifest/v4",
+  "run_id": "GOLDEN_4tier_recency",
+  "simulator_revision": "unknown",
+  "vcs_modified": null,
+  "compiler": "GNU 13.3.0",
+  "tiers": [
+    "STANDARD",
+    "IA",
+    "COLD",
+    "GLACIER"
+  ],
+  "base_defer_days": 1,
+  "base_max_eval_horizon_days": 30,
+  "experiment_resolved": {
+    "schema": "rgw-tiering-algo/experiment/v3",
+    "generator_config": "/golden/4tier_recency/inputs/gen.json",
+    "cost": "/golden/4tier_recency/inputs/cost.json",
+    "base_policy": "/golden/4tier_recency/inputs/policy.json",
+    "size_categories": [
+      {
+        "name": "4KiB",
+        "size_bytes": 4096
+      },
+      {
+        "name": "1MiB",
+        "size_bytes": 1048576
+      }
+    ],
+    "warmup_days": 1,
+    "split_day": 8,
+    "objective": {
+      "minimize": "total_cost",
+      "constraints": [
+        {
+          "metric": "cold_access_ratio",
+          "tier_from": "COLD",
+          "max": 0.9
+        },
+        {
+          "metric": "mean_latency_ms",
+          "max": 100
+        }
+      ]
+    },
+    "alpha_grid": [
+      0.2,
+      0.5
+    ],
+    "refine_rounds": 0,
+    "refine_top": 1,
+    "refine_points": 2,
+    "theta_grid": {
+      "min": 0.1,
+      "max": 2,
+      "rel_step": 1,
+      "max_points": 10,
+      "extra": [
+        0.5
+      ]
+    },
+    "k_per_alpha": 2,
+    "top_k": 3,
+    "cd": {
+      "restarts": 1,
+      "max_rounds": 1,
+      "seed": 7
+    },
+    "workers": 1,
+    "max_objects": 100,
+    "max_records": 10000
+  },
+  "inputs": {
+    "base_policy": {
+      "path": "/golden/4tier_recency/inputs/policy.json",
+      "sha256": "dd2fc8424f1876ddab15f5bdf64f5c96d2c3647905821cc3c4fc177f6660f8db"
+    },
+    "cost": {
+      "path": "/golden/4tier_recency/inputs/cost.json",
+      "sha256": "37b0c877562253053b851865b5d2099ad108c146a9b8b06766b663044e3b19ba"
+    },
+    "experiment": {
+      "path": "/golden/4tier_recency/inputs/exp.json",
+      "sha256": "45625a2455ac942721e8fc011df0eb3cc99c27c8e8b3fd1747c3fe8f63eb4096"
+    },
+    "generator_config": {
+      "path": "/golden/4tier_recency/inputs/gen.json",
+      "sha256": "bae8dca6750a470cf76b839700f045d46999dbf575d3bfb79565a676a389493c"
+    },
+    "trace": {
+      "path": "/golden/4tier_recency/out/trace/trace.csv.gz",
+      "sha256": "a13142b07e31dd9df957a3520827ca45918984566eaed63d834eac75c17636e2"
+    },
+    "trace_meta": {
+      "path": "/golden/4tier_recency/out/trace/trace.meta.json",
+      "sha256": "fdb7df468aa8e38362221be9e1331b48f4c2386159781e18b1887fad298dc745"
+    }
+  },
+  "cost_source": "synthetic test cost model",
+  "cost_unit": "cu",
+  "cost_unit_note": "test units",
+  "cost_example": true
+}
