@@ -1,0 +1,26 @@
+{
+  "schema": "rgw-tiering-algo/trace_summary/v2",
+  "n_objects": 4,
+  "n_days": 10,
+  "windows": {
+    "train_start": 1,
+    "split": 6,
+    "end": 10
+  },
+  "total_accesses": 157,
+  "accesses_by_window": {
+    "warmup": 27,
+    "train": 72,
+    "test": 58
+  },
+  "class_counts": {
+    "decay": 3,
+    "steady": 1
+  },
+  "accesses_by_class": {
+    "decay": 50,
+    "steady": 107
+  },
+  "put_only_objects": 0,
+  "max_daily_count": 15
+}

@@ -44,4 +44,8 @@ Result<ManifestData> generate_manifest(std::string_view run_id,
                                        const CostModel& cm, const Policy& base_policy,
                                        const std::filesystem::path& trace_meta_path);
 
+// Reads all artifacts from run_dir, cross-checks them fail-closed, and renders report.md.
+// Only run_dir is read; no referenced input paths are opened.
+Result<std::string> generate_markdown_report(const std::filesystem::path& run_dir);
+
 }  // namespace tiering::algo

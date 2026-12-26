@@ -227,17 +227,18 @@ TEST(Report, ProposePreservesOrderOnExactTiesAndAveragesRanksForSpearman) {
   fourth.train.total = 300.0;
   fourth.test.total = 20.0;
 
-  // Put many duplicates of first/second with reverse ID ordering to catch unstable sorting.
+  // Use >16 elements so an unstable introsort (median-of-three pivot) swaps equal keys.
   std::vector<CandidateB> cands;
-  for (int i = 0; i < 8; ++i) {
+  for (int i = 0; i < 32; ++i) {
     CandidateB dup = first;
-    dup.id = "z_" + std::to_string(9 - i);
+    dup.id = "z_" + std::to_string(40 - i);
     dup.train.total = 100.0;
     dup.test.total = 10.0 + static_cast<double>(i);
     cands.push_back(std::move(dup));
   }
   cands[0].id = "first_input";
-  cands[7].id = "second_input";
+  cands[15].id = "second_input";
+  cands[31].train.total = 200.0;
   cands.push_back(third);
   cands.push_back(fourth);
 

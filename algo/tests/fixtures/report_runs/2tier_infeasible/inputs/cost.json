@@ -1,0 +1,59 @@
+{
+  "schema": "rgw-tiering-algo/cost/v1",
+  "example": true,
+  "source": "synthetic test cost model",
+  "unit": "cu",
+  "unit_note": "test units",
+  "media": {
+    "ssd": {
+      "io_per_gib": 100
+    },
+    "hdd": {
+      "io_per_gib": 1000
+    },
+    "hdd_archive": {
+      "io_per_gib": 3000
+    }
+  },
+  "tiers": {
+    "STANDARD": {
+      "ref_class": "STANDARD",
+      "media": "ssd",
+      "ec_k": 2,
+      "ec_m": 1,
+      "storage_per_gib_day": 77,
+      "get_per_1000": 40,
+      "put_per_1000": 500,
+      "min_billable_bytes": 0,
+      "latency_ms": 10
+    },
+    "COLD": {
+      "ref_class": "COLD",
+      "media": "hdd",
+      "ec_k": 4,
+      "ec_m": 2,
+      "storage_per_gib_day": 42,
+      "get_per_1000": 100,
+      "put_per_1000": 1000,
+      "min_billable_bytes": 131072,
+      "latency_ms": 20
+    }
+  },
+  "transitions": [
+    {
+      "from": "STANDARD",
+      "to": "COLD",
+      "kind": "lifecycle",
+      "per_1000": 750
+    },
+    {
+      "from": "COLD",
+      "to": "STANDARD",
+      "kind": "copy",
+      "per_1000": 750
+    }
+  ],
+  "evaluation": {
+    "per_job": 0
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "schema": "rgw-tiering-algo/proposal/v2",
+  "category": {
+    "name": "1GiB",
+    "size_bytes": 1073741824
+  },
+  "status": "NO_FEASIBLE_CANDIDATE",
+  "chosen_id": null,
+  "chosen": null,
+  "baseline_id": "a=0.5;t=1;m=0",
+  "top_violators": [
+    {
+      "id": "a=0.5;t=0.1;m=0",
+      "violation": 9,
+      "train": {
+        "total": 8742.880000000001,
+        "storage": 1540,
+        "access": 7202.88,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {},
+        "eval_jobs": 17,
+        "tier_fraction": null,
+        "ratio_to_opt": 1
+      }
+    },
+    {
+      "id": "a=0.5;t=0.2;m=0",
+      "violation": 9,
+      "train": {
+        "total": 8742.880000000001,
+        "storage": 1540,
+        "access": 7202.88,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {},
+        "eval_jobs": 17,
+        "tier_fraction": null,
+        "ratio_to_opt": 1
+      }
+    },
+    {
+      "id": "a=0.5;t=1;m=0",
+      "violation": 9,
+      "train": {
+        "total": 10308.630000000001,
+        "storage": 1505,
+        "access": 7202.88,
+        "move": 1600.75,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {
+          "STANDARD-\u003eCOLD": 1
+        },
+        "eval_jobs": 19,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.179088584082133
+      }
+    }
+  ],
+  "pareto": [
+    "a=0.5;t=0.1;m=0",
+    "a=0.5;t=0.2;m=0"
+  ],
+  "stability": {
+    "k": 2,
+    "spearman": null
+  },
+  "chosen_gap": null,
+  "train_ties_with_chosen": null
+}

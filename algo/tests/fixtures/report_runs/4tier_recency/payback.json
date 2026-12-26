@@ -1,0 +1,125 @@
+{
+  "schema": "rgw-tiering-algo/payback/v2",
+  "rows": [
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "STANDARD",
+      "to": "IA",
+      "move_cost": 0.7551498413085938,
+      "move_cost_per_gib": 197958,
+      "saving_per_day": -0.00270843505859375,
+      "payback_days": null
+    },
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "STANDARD",
+      "to": "COLD",
+      "move_cost": 1.006103515625,
+      "move_cost_per_gib": 263744,
+      "saving_per_day": -0.00331878662109375,
+      "payback_days": null
+    },
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "STANDARD",
+      "to": "GLACIER",
+      "move_cost": 1.2661170959472656,
+      "move_cost_per_gib": 331905,
+      "saving_per_day": -0.00087738037109375,
+      "payback_days": null
+    },
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "IA",
+      "to": "COLD",
+      "move_cost": 0.7595367431640625,
+      "move_cost_per_gib": 199108,
+      "saving_per_day": -0.0006103515625,
+      "payback_days": null
+    },
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "IA",
+      "to": "GLACIER",
+      "move_cost": 1.0195503234863281,
+      "move_cost_per_gib": 267269,
+      "saving_per_day": 0.0018310546875,
+      "payback_days": 556.8104166666667
+    },
+    {
+      "category": "4KiB",
+      "size_bytes": 4096,
+      "from": "COLD",
+      "to": "GLACIER",
+      "move_cost": 0.7695503234863281,
+      "move_cost_per_gib": 201733,
+      "saving_per_day": 0.00244140625,
+      "payback_days": 315.2078125
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "STANDARD",
+      "to": "IA",
+      "move_cost": 2.068359375,
+      "move_cost_per_gib": 2118,
+      "saving_per_day": 0.0390625,
+      "payback_days": 52.95
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "STANDARD",
+      "to": "COLD",
+      "move_cost": 2.5625,
+      "move_cost_per_gib": 2624,
+      "saving_per_day": 0.05859375,
+      "payback_days": 43.733333333333334
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "STANDARD",
+      "to": "GLACIER",
+      "move_cost": 5.3759765625,
+      "move_cost_per_gib": 5505,
+      "saving_per_day": 0.078125,
+      "payback_days": 68.8125
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "IA",
+      "to": "COLD",
+      "move_cost": 3.19140625,
+      "move_cost_per_gib": 3268,
+      "saving_per_day": 0.01953125,
+      "payback_days": 163.4
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "IA",
+      "to": "GLACIER",
+      "move_cost": 6.0048828125,
+      "move_cost_per_gib": 6149,
+      "saving_per_day": 0.0390625,
+      "payback_days": 153.725
+    },
+    {
+      "category": "1MiB",
+      "size_bytes": 1048576,
+      "from": "COLD",
+      "to": "GLACIER",
+      "move_cost": 5.7548828125,
+      "move_cost_per_gib": 5893,
+      "saving_per_day": 0.01953125,
+      "payback_days": 294.65
+    }
+  ]
+}

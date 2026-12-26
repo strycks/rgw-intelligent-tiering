@@ -1,0 +1,38 @@
+{
+  "schema": "rgw-tiering-algo/opt/v3",
+  "category": {
+    "name": "1GiB",
+    "size_bytes": 1073741824
+  },
+  "tiers": [
+    "STANDARD",
+    "COLD"
+  ],
+  "initial_tier": "STANDARD",
+  "windows": {
+    "train_start": 1,
+    "split": 6,
+    "end": 10
+  },
+  "train": {
+    "total": 8742.880000000001,
+    "storage": 1540,
+    "access": 7202.88,
+    "move": 0,
+    "transitions": 0
+  },
+  "test": {
+    "total": 7034.32,
+    "storage": 1232,
+    "access": 5802.32,
+    "move": 0,
+    "transitions": 0
+  },
+  "full": {
+    "total": 15777.199999999999,
+    "storage": 2772,
+    "access": 13005.2,
+    "move": 0,
+    "transitions": 0
+  }
+}

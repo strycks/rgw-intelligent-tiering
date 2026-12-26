@@ -20,8 +20,8 @@ add_library(tiering_algo STATIC src/aggregate.cc src/artifact_io.cc src/artifact
                               src/fast.cc src/fast_exact.cc src/fast_tables.cc
                               src/fullsim.cc src/fullsim_job.cc
                               src/gen.cc src/go_rand.cc src/object_prices.cc src/recency.cc
-                              src/report_manifest.cc src/report_small.cc src/trace.cc
-                              src/viterbi.cc)
+                              src/report_manifest.cc src/report_markdown.cc src/report_small.cc
+                              src/report_validate.cc src/trace.cc src/viterbi.cc)
 add_dependencies(tiering_algo tiering_algo_build_info)
 target_include_directories(tiering_algo PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(tiering_algo PUBLIC tiering_core tiering_options ZLIB::ZLIB OpenSSL::Crypto)
@@ -36,7 +36,7 @@ tiering_test(algo_test
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
                      tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
                      tests/go_rand_test.cc tests/manifest_test.cc tests/recency_test.cc
-                     tests/report_small_test.cc tests/test_oracle.cc
+                     tests/report_small_test.cc tests/report_test.cc tests/test_oracle.cc
                      tests/test_oracle_test.cc tests/trace_test.cc tests/viterbi_test.cc
              LIBS tiering_algo)
 add_dependencies(algo_test rgw-tiering-sim)

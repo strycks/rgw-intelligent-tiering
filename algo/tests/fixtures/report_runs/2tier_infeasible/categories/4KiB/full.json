@@ -1,0 +1,515 @@
+{
+  "schema": "rgw-tiering-algo/full/v3",
+  "category": {
+    "name": "4KiB",
+    "size_bytes": 4096
+  },
+  "tiers": [
+    "STANDARD",
+    "COLD"
+  ],
+  "initial_tier": "STANDARD",
+  "windows": {
+    "train_start": 1,
+    "split": 6,
+    "end": 10
+  },
+  "candidates": [
+    {
+      "id": "a=0.5;t=1;m=0",
+      "alpha": 0.5,
+      "theta": [
+        1
+      ],
+      "min_object_size_bytes": 0,
+      "is_baseline": true,
+      "feasible": false,
+      "violation": 9,
+      "feasible_test": false,
+      "train": {
+        "total": 3.6742771911621097,
+        "storage": 0.010707855224609375,
+        "access": 2.9074658203125003,
+        "move": 0.756103515625,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {
+          "STANDARD-\u003eCOLD": 1
+        },
+        "eval_jobs": 19,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.261190461275907
+      },
+      "test": {
+        "total": 3.1905278015136718,
+        "storage": 0.028865814208984375,
+        "access": 2.4055584716796874,
+        "move": 0.756103515625,
+        "eval": 0,
+        "cold_access_ratio": [
+          0.017241379310344827
+        ],
+        "mean_latency_ms": 10.172413793103448,
+        "transitions": {
+          "STANDARD-\u003eCOLD": 1
+        },
+        "eval_jobs": 14,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.3595082155234874
+      },
+      "layer_a": {
+        "train": {
+          "total": 5.443333740234376,
+          "storage": 0.01554107666015625,
+          "access": 3.1611987304687506,
+          "move": 2.2665939331054688,
+          "eval": 0,
+          "cold_access_ratio": [
+            0.05555555555555555
+          ],
+          "mean_latency_ms": 10.555555555555555,
+          "transitions": {
+            "COLD-\u003eSTANDARD": 1,
+            "STANDARD-\u003eCOLD": 2
+          },
+          "eval_jobs": 0,
+          "tier_fraction": [
+            0.9,
+            0.1
+          ],
+          "ratio_to_opt": 1.8684166255169212
+        },
+        "test": {
+          "total": 3.190527801513672,
+          "storage": 0.028865814208984375,
+          "access": 2.405558471679688,
+          "move": 0.756103515625,
+          "eval": 0,
+          "cold_access_ratio": [
+            0.017241379310344827
+          ],
+          "mean_latency_ms": 10.172413793103448,
+          "transitions": {
+            "STANDARD-\u003eCOLD": 1
+          },
+          "eval_jobs": 0,
+          "tier_fraction": [
+            0.6875,
+            0.3125
+          ],
+          "ratio_to_opt": 1.3595082155234877
+        }
+      },
+      "delta_total_train": 1.7690565490722663,
+      "delta_total_test": 4.440892098500626e-16,
+      "jobs_by_path": {
+        "k0": 0,
+        "recalc": 31,
+        "too_small": 0,
+        "transition": 2
+      },
+      "final_tier_fraction": [
+        0.5,
+        0.5
+      ],
+      "by_class": {
+        "decay": {
+          "train": {
+            "total": 1.7344979858398442,
+            "storage": 0.00923919677734375,
+            "access": 0.9691552734375001,
+            "move": 0.756103515625,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {
+              "STANDARD-\u003eCOLD": 1
+            },
+            "eval_jobs": 14,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 1.2106608581542968,
+            "storage": 0.027690887451171875,
+            "access": 0.426866455078125,
+            "move": 0.756103515625,
+            "eval": 0,
+            "cold_access_ratio": [
+              0.1111111111111111
+            ],
+            "mean_latency_ms": 11.11111111111111,
+            "transitions": {
+              "STANDARD-\u003eCOLD": 1
+            },
+            "eval_jobs": 10,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        },
+        "steady": {
+          "train": {
+            "total": 1.9397792053222656,
+            "storage": 0.001468658447265625,
+            "access": 1.938310546875,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 5,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 1.9798669433593752,
+            "storage": 0.0011749267578125,
+            "access": 1.9786920166015627,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 4,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        }
+      }
+    },
+    {
+      "id": "a=0.5;t=0.1;m=0",
+      "alpha": 0.5,
+      "theta": [
+        0.1
+      ],
+      "min_object_size_bytes": 0,
+      "is_baseline": false,
+      "feasible": false,
+      "violation": 9,
+      "feasible_test": false,
+      "train": {
+        "total": 2.913340454101563,
+        "storage": 0.0058746337890625,
+        "access": 2.9074658203125003,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {},
+        "eval_jobs": 17,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.0000000000000002
+      },
+      "test": {
+        "total": 2.3468249511718753,
+        "storage": 0.00469970703125,
+        "access": 2.3421252441406253,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {},
+        "eval_jobs": 15,
+        "tier_fraction": null,
+        "ratio_to_opt": 1
+      },
+      "layer_a": {
+        "train": {
+          "total": 2.9133404541015633,
+          "storage": 0.0058746337890625,
+          "access": 2.907465820312501,
+          "move": 0,
+          "eval": 0,
+          "cold_access_ratio": [
+            0
+          ],
+          "mean_latency_ms": 10,
+          "transitions": {},
+          "eval_jobs": 0,
+          "tier_fraction": [
+            1,
+            0
+          ],
+          "ratio_to_opt": 1.0000000000000002
+        },
+        "test": {
+          "total": 2.3468249511718753,
+          "storage": 0.00469970703125,
+          "access": 2.3421252441406253,
+          "move": 0,
+          "eval": 0,
+          "cold_access_ratio": [
+            0
+          ],
+          "mean_latency_ms": 10,
+          "transitions": {},
+          "eval_jobs": 0,
+          "tier_fraction": [
+            1,
+            0
+          ],
+          "ratio_to_opt": 1
+        }
+      },
+      "delta_total_train": 4.440892098500626e-16,
+      "delta_total_test": 0,
+      "jobs_by_path": {
+        "k0": 0,
+        "recalc": 32,
+        "too_small": 0,
+        "transition": 0
+      },
+      "final_tier_fraction": [
+        1,
+        0
+      ],
+      "by_class": {
+        "decay": {
+          "train": {
+            "total": 0.973561248779297,
+            "storage": 0.004405975341796875,
+            "access": 0.9691552734375001,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 12,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 0.3669580078125,
+            "storage": 0.0035247802734375,
+            "access": 0.3634332275390625,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 11,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        },
+        "steady": {
+          "train": {
+            "total": 1.9397792053222656,
+            "storage": 0.001468658447265625,
+            "access": 1.938310546875,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 5,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 1.9798669433593752,
+            "storage": 0.0011749267578125,
+            "access": 1.9786920166015627,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 4,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        }
+      }
+    },
+    {
+      "id": "a=0.5;t=0.2;m=0",
+      "alpha": 0.5,
+      "theta": [
+        0.2
+      ],
+      "min_object_size_bytes": 0,
+      "is_baseline": false,
+      "feasible": false,
+      "violation": 9,
+      "feasible_test": false,
+      "train": {
+        "total": 2.913340454101563,
+        "storage": 0.0058746337890625,
+        "access": 2.9074658203125003,
+        "move": 0,
+        "eval": 0,
+        "cold_access_ratio": [
+          0
+        ],
+        "mean_latency_ms": 10,
+        "transitions": {},
+        "eval_jobs": 17,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.0000000000000002
+      },
+      "test": {
+        "total": 3.925581817626953,
+        "storage": 0.009532928466796875,
+        "access": 2.4055584716796874,
+        "move": 1.5104904174804688,
+        "eval": 0,
+        "cold_access_ratio": [
+          0.017241379310344827
+        ],
+        "mean_latency_ms": 10.172413793103448,
+        "transitions": {
+          "COLD-\u003eSTANDARD": 1,
+          "STANDARD-\u003eCOLD": 1
+        },
+        "eval_jobs": 15,
+        "tier_fraction": null,
+        "ratio_to_opt": 1.6727203346234807
+      },
+      "layer_a": {
+        "train": {
+          "total": 2.9133404541015633,
+          "storage": 0.0058746337890625,
+          "access": 2.907465820312501,
+          "move": 0,
+          "eval": 0,
+          "cold_access_ratio": [
+            0
+          ],
+          "mean_latency_ms": 10,
+          "transitions": {},
+          "eval_jobs": 0,
+          "tier_fraction": [
+            1,
+            0
+          ],
+          "ratio_to_opt": 1.0000000000000002
+        },
+        "test": {
+          "total": 3.9255818176269535,
+          "storage": 0.009532928466796875,
+          "access": 2.405558471679688,
+          "move": 1.5104904174804688,
+          "eval": 0,
+          "cold_access_ratio": [
+            0.017241379310344827
+          ],
+          "mean_latency_ms": 10.172413793103448,
+          "transitions": {
+            "COLD-\u003eSTANDARD": 1,
+            "STANDARD-\u003eCOLD": 1
+          },
+          "eval_jobs": 0,
+          "tier_fraction": [
+            0.9375,
+            0.0625
+          ],
+          "ratio_to_opt": 1.672720334623481
+        }
+      },
+      "delta_total_train": 4.440892098500626e-16,
+      "delta_total_test": 4.440892098500626e-16,
+      "jobs_by_path": {
+        "k0": 0,
+        "recalc": 30,
+        "too_small": 0,
+        "transition": 2
+      },
+      "final_tier_fraction": [
+        1,
+        0
+      ],
+      "by_class": {
+        "decay": {
+          "train": {
+            "total": 0.973561248779297,
+            "storage": 0.004405975341796875,
+            "access": 0.9691552734375001,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 12,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 1.9457148742675783,
+            "storage": 0.008358001708984375,
+            "access": 0.426866455078125,
+            "move": 1.5104904174804688,
+            "eval": 0,
+            "cold_access_ratio": [
+              0.1111111111111111
+            ],
+            "mean_latency_ms": 11.11111111111111,
+            "transitions": {
+              "COLD-\u003eSTANDARD": 1,
+              "STANDARD-\u003eCOLD": 1
+            },
+            "eval_jobs": 11,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        },
+        "steady": {
+          "train": {
+            "total": 1.9397792053222656,
+            "storage": 0.001468658447265625,
+            "access": 1.938310546875,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 5,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          },
+          "test": {
+            "total": 1.9798669433593752,
+            "storage": 0.0011749267578125,
+            "access": 1.9786920166015627,
+            "move": 0,
+            "eval": 0,
+            "cold_access_ratio": [
+              0
+            ],
+            "mean_latency_ms": 10,
+            "transitions": {},
+            "eval_jobs": 4,
+            "tier_fraction": null,
+            "ratio_to_opt": null
+          }
+        }
+      }
+    }
+  ]
+}
