@@ -71,7 +71,11 @@ class ControlledClock final : public Clock {
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
     WaiterGuard reg(*this, &changed);
-    changed.wait(lock, stop, [&] { return ready() || steady_now() >= deadline; });
+    // advance() cannot take the caller's mutex, so its notification can fall between the check and
+    // the wait. Looking again every real millisecond keeps that from blocking forever.
+    while (!ready() && !stop.stop_requested() && steady_now() < deadline) {
+      changed.wait_for(lock, stop, std::chrono::milliseconds(1), ready);
+    }
     return ready();
   }
   void advance(std::chrono::nanoseconds duration) {
