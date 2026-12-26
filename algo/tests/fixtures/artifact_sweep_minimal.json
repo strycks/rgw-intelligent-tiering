@@ -1,0 +1,27 @@
+{
+  "schema": "rgw-tiering-algo/sweep/v3",
+  "category": {
+    "name": "m",
+    "size_bytes": 1
+  },
+  "tiers": [
+    "S",
+    "C"
+  ],
+  "initial_tier": "S",
+  "windows": {
+    "train_start": 0,
+    "split": 1,
+    "end": 2
+  },
+  "theta_grid": {
+    "min": 1,
+    "max": 2,
+    "rel_step": 0.5,
+    "max_points": 1,
+    "extra": null,
+    "values": []
+  },
+  "alphas": [],
+  "top_k": []
+}

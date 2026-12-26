@@ -97,6 +97,114 @@ void describe(Visitor& v, RecencyData& s) {
   v.field("by_class", s.by_class);
 }
 
+template <typename Visitor>
+void describe(Visitor& v, CandidateA& s) {
+  v.field("id", s.id);
+  v.field("alpha", s.alpha);
+  v.field("theta", s.theta);
+  v.field("min_object_size_bytes", s.min_object_size_bytes);
+  v.field("feasible", s.feasible);
+  v.field("violation", s.violation);
+  v.field("feasible_test", s.feasible_test);
+  v.field("train", s.train);
+  v.field("test", s.test);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, ThetaGridArtifact& s) {
+  v.field("min", s.min);
+  v.field("max", s.max);
+  v.field("rel_step", s.rel_step);
+  v.field("max_points", s.max_points);
+  v.nullable("extra", s.extra);
+  v.field("values", s.values);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, OutOfRangeStats& s) {
+  v.field("records", s.records);
+  v.field("zero", s.zero);
+  v.field("below_min", s.below_min);
+  v.field("above_max", s.above_max);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, SweepCounts& s) {
+  v.field("records_train", s.records_train);
+  v.field("records_test", s.records_test);
+  v.field("pairs_train", s.pairs_train);
+  v.field("pairs_test", s.pairs_test);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, CDStats& s) {
+  v.field("slice_builds", s.slice_builds);
+  v.field("pair_visits", s.pair_visits);
+  v.field("test_evals", s.test_evals);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, AlphaArtifact& s) {
+  v.field("alpha", s.alpha);
+  v.field("source", s.source);
+  v.field("round", s.round);
+  v.field("n_candidates", s.n_candidates);
+  v.field("out_of_range", s.out_of_range);
+  v.field("counts", s.counts);
+  v.nullable("cd", s.cd);
+  v.field("kept", s.kept);
+  v.field("best_unconstrained", s.best_unconstrained);
+  v.field("theta_star_id", s.theta_star_id);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, LayerAMetrics& s) {
+  v.field("train", s.train);
+  v.field("test", s.test);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, CandidateB& s) {
+  v.field("id", s.id);
+  v.field("alpha", s.alpha);
+  v.field("theta", s.theta);
+  v.field("min_object_size_bytes", s.min_object_size_bytes);
+  v.field("is_baseline", s.is_baseline);
+  v.field("feasible", s.feasible);
+  v.field("violation", s.violation);
+  v.field("feasible_test", s.feasible_test);
+  v.field("train", s.train);
+  v.field("test", s.test);
+  v.field("layer_a", s.layer_a);
+  v.field("delta_total_train", s.delta_total_train);
+  v.field("delta_total_test", s.delta_total_test);
+  v.field("jobs_by_path", s.jobs_by_path);
+  v.nullable("final_tier_fraction", s.final_tier_fraction);
+  v.field("by_class", s.by_class);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, SweepData& s) {
+  v.field("schema", s.schema);
+  v.field("category", s.category);
+  v.field("tiers", s.tiers);
+  v.field("initial_tier", s.initial_tier);
+  v.field("windows", s.windows);
+  v.field("theta_grid", s.theta_grid);
+  v.field("alphas", s.alphas);
+  v.field("top_k", s.top_k);
+}
+
+template <typename Visitor>
+void describe(Visitor& v, FullData& s) {
+  v.field("schema", s.schema);
+  v.field("category", s.category);
+  v.field("tiers", s.tiers);
+  v.field("initial_tier", s.initial_tier);
+  v.field("windows", s.windows);
+  v.field("candidates", s.candidates);
+}
+
 namespace {
 
 template <typename T>
@@ -148,6 +256,14 @@ Result<std::string> encode_artifact(const RecencyData& data) {
   return artifact_detail::encode_json_text(data);
 }
 
+Result<std::string> encode_artifact(const SweepData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
+Result<std::string> encode_artifact(const FullData& data) {
+  return artifact_detail::encode_json_text(data);
+}
+
 Result<void> write_artifact(const std::filesystem::path& path, const OPTData& data) {
   auto text = encode_artifact(data);
   if (!text) {
@@ -157,6 +273,22 @@ Result<void> write_artifact(const std::filesystem::path& path, const OPTData& da
 }
 
 Result<void> write_artifact(const std::filesystem::path& path, const RecencyData& data) {
+  auto text = encode_artifact(data);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  return artifact_detail::write_file_atomic(path, *text);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const SweepData& data) {
+  auto text = encode_artifact(data);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  return artifact_detail::write_file_atomic(path, *text);
+}
+
+Result<void> write_artifact(const std::filesystem::path& path, const FullData& data) {
   auto text = encode_artifact(data);
   if (!text) {
     return std::unexpected(text.error());
@@ -182,9 +314,17 @@ template Result<OPTData> parse_artifact<OPTData>(std::string_view text,
                                                  std::string_view expected_schema);
 template Result<RecencyData> parse_artifact<RecencyData>(std::string_view text,
                                                          std::string_view expected_schema);
+template Result<SweepData> parse_artifact<SweepData>(std::string_view text,
+                                                     std::string_view expected_schema);
+template Result<FullData> parse_artifact<FullData>(std::string_view text,
+                                                   std::string_view expected_schema);
 template Result<OPTData> read_artifact<OPTData>(const std::filesystem::path& path,
                                                 std::string_view expected_schema);
 template Result<RecencyData> read_artifact<RecencyData>(const std::filesystem::path& path,
                                                         std::string_view expected_schema);
+template Result<SweepData> read_artifact<SweepData>(const std::filesystem::path& path,
+                                                    std::string_view expected_schema);
+template Result<FullData> read_artifact<FullData>(const std::filesystem::path& path,
+                                                  std::string_view expected_schema);
 
 }  // namespace tiering::algo

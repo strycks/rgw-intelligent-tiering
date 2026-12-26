@@ -1,0 +1,18 @@
+{
+  "schema": "rgw-tiering-algo/full/v3",
+  "category": {
+    "name": "m",
+    "size_bytes": 1
+  },
+  "tiers": [
+    "S",
+    "C"
+  ],
+  "initial_tier": "S",
+  "windows": {
+    "train_start": 0,
+    "split": 1,
+    "end": 2
+  },
+  "candidates": []
+}

@@ -12,9 +12,9 @@ add_executable(rgw-tiering-sim cmd/rgw-tiering-sim/main.cc)
 target_link_libraries(rgw-tiering-sim PRIVATE tiering_algo tiering_flags tiering_options)
 
 tiering_test(algo_test
-             SOURCES tests/aggregate_test.cc tests/artifact_test.cc tests/cli_test.cc
-                     tests/config_test.cc tests/cost_test.cc tests/gen_test.cc tests/go_rand_test.cc
-                     tests/trace_test.cc
+             SOURCES tests/aggregate_test.cc tests/artifact_results_test.cc tests/artifact_test.cc
+                     tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
+                     tests/go_rand_test.cc tests/trace_test.cc
              LIBS tiering_algo)
 add_dependencies(algo_test rgw-tiering-sim)
 target_include_directories(algo_test PRIVATE src)

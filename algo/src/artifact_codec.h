@@ -245,5 +245,9 @@ Result<std::size_t> validate_tiers_and_initial(const std::vector<std::string>& t
                                                std::string_view initial_tier,
                                                std::string_view prefix);
 Result<void> validate_windows(const OPTWindows& windows, std::string_view prefix);
+Result<void> validate_candidate_a(const CandidateA& candidate, std::size_t tier_count,
+                                  std::string_view prefix);
+Result<void> validate_candidate_b(const CandidateB& candidate, std::size_t tier_count,
+                                  std::string_view prefix);
 
 }  // namespace tiering::algo::artifact_detail
