@@ -5,25 +5,31 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <stop_token>
 #include <utility>
 #include <variant>
 
 #include "tiering/agent/job.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/agent/worker.h"
 #include "tiering/bounded_queue.h"
+#include "tiering/clock.h"
 
 namespace tiering::agent {
-TransitionLane::TransitionLane(WorkerShared& shared, const Factory& make, const WorkerHooks& hooks)
+TransitionLane::TransitionLane(WorkerShared& shared, const Factory& make, const WorkerHooks& hooks,
+                               const ThreadStarter& thread_starter)
     : shared_(shared), queue_(static_cast<std::size_t>(shared.config.transition_lane_capacity)) {
   try {
+    threads_.reserve(static_cast<std::size_t>(shared.config.transition_lane_size));
     for (std::int64_t i = 0; i < shared.config.transition_lane_size; ++i) {
-      threads_.emplace_back(
-          [this, worker = Worker(shared, make(), hooks)]() mutable { run(worker); });
+      auto worker = std::make_shared<Worker>(shared, make(), hooks);
+      threads_.start(thread_starter,
+                     [this, w = std::move(worker)](const std::stop_token& /*unused*/) { run(*w); });
     }
   } catch (...) {
-    // Wake readers before the partially constructed vector joins them.
+    // Wake readers before the partially constructed group joins them.
     stop();
     throw;
   }
@@ -37,7 +43,11 @@ void TransitionLane::stop() {
   stop_.request_stop();
   close();
 }
-void TransitionLane::wait() { threads_.clear(); }
+void TransitionLane::wait() { threads_.join(); }
+bool TransitionLane::wait_idle(const std::stop_token& stop) { return threads_.wait_idle(stop); }
+bool TransitionLane::wait_until(Clock& clock, SteadyTime deadline) {
+  return threads_.wait_until(clock, deadline);
+}
 void TransitionLane::publish() {
   const std::scoped_lock lock(gauge_);
   shared_.metrics.transition_lane_queued = static_cast<std::int64_t>(queue_.size());

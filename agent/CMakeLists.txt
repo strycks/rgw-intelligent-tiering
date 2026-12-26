@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 add_library(tiering_agent STATIC src/config.cc src/control_cache.cc src/countersum.cc src/dispatch.cc
-                                 src/lane.cc src/transition.cc src/worker.cc src/gc.cc src/job.cc src/metrics.cc
-                                 src/page_readers.cc src/reaper.cc src/scheduler.cc)
+                                 src/lane.cc src/transition.cc src/worker.cc src/gc.cc src/job.cc
+                                 src/metrics.cc src/page_readers.cc src/reaper.cc src/scheduler.cc
+                                 src/thread_group.cc)
 target_include_directories(tiering_agent PUBLIC include)
 target_link_libraries(tiering_agent PUBLIC tiering_core tiering_options)
 

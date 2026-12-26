@@ -13,25 +13,21 @@
 #include <utility>
 #include <vector>
 
-#include "tiering/agent/scheduler.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/error.h"
 #include "tiering/store.h"
 
 namespace tiering::agent {
 
 PageReaders::PageReaders(std::vector<std::unique_ptr<ScheduleStore>> stores,
-                         const SchedulerDeps::ThreadStarter& starter,
+                         const ThreadStarter& starter,
                          std::function<void(std::string_view)> on_page_published)
     : stores_(std::move(stores)), on_page_published_(std::move(on_page_published)) {
   threads_.reserve(stores_.size());
   for (const auto& store : stores_) {
     ScheduleStore* raw = store.get();
     auto entry = [this, raw](const std::stop_token& stop) { loop(raw, stop); };
-    if (starter) {
-      threads_.push_back(starter(std::move(entry)));
-    } else {
-      threads_.emplace_back(std::move(entry));
-    }
+    threads_.push_back(spawn_thread(starter, std::move(entry)));
   }
 }
 

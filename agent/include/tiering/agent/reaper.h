@@ -16,6 +16,7 @@
 
 #include "tiering/agent/dispatch.h"
 #include "tiering/agent/metrics.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/bounded_queue.h"
 #include "tiering/clock.h"
 #include "tiering/store.h"
@@ -29,8 +30,6 @@ enum class ReapStatus {
 };
 
 struct ReaperOptions {
-  using ThreadStarter = std::function<std::jthread(std::function<void(std::stop_token)>)>;
-
   // One store per worker thread; ownership guarantees exclusive per-thread access.
   std::vector<std::unique_ptr<ScheduleStore>> stores;
   std::size_t capacity = 0;
@@ -87,7 +86,7 @@ class Reaper {
   Metrics* metrics_;
   Logger* logger_;
   Clock* clock_;
-  ReaperOptions::ThreadStarter thread_starter_;
+  ThreadStarter thread_starter_;
   std::function<void(std::string_view)> on_item_done_;
 
   BoundedQueue<Item> queue_;

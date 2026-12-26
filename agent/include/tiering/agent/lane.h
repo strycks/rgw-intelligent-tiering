@@ -3,9 +3,8 @@
 #include <functional>
 #include <mutex>
 #include <stop_token>
-#include <thread>
-#include <vector>
 
+#include "tiering/agent/thread_group.h"
 #include "tiering/agent/worker.h"
 #include "tiering/bounded_queue.h"
 #include "tiering/clock.h"
@@ -14,7 +13,8 @@ namespace tiering::agent {
 class TransitionLane {
  public:
   using Factory = std::function<WorkerResources()>;
-  TransitionLane(WorkerShared& shared, const Factory& make, const WorkerHooks& hooks = {});
+  TransitionLane(WorkerShared& shared, const Factory& make, const WorkerHooks& hooks = {},
+                 const ThreadStarter& thread_starter = {});
   ~TransitionLane();
   TransitionLane(const TransitionLane&) = delete;
   TransitionLane& operator=(const TransitionLane&) = delete;
@@ -25,6 +25,10 @@ class TransitionLane {
   void close();
   void stop();
   void wait();
+  // Waits until all lane threads exit or `stop` is requested. Returns true when idle.
+  bool wait_idle(const std::stop_token& stop);
+  // Waits on `clock` until all lane threads exit or `deadline` passes. Returns true when idle.
+  bool wait_until(Clock& clock, SteadyTime deadline);
 
  private:
   friend class Worker;
@@ -42,6 +46,6 @@ class TransitionLane {
   BoundedQueue<Item> queue_;
   std::mutex gauge_;
   std::stop_source stop_;
-  std::vector<std::jthread> threads_;
+  ThreadGroup threads_;
 };
 }  // namespace tiering::agent

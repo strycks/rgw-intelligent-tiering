@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "tiering/agent/scheduler.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/error.h"
 #include "tiering/store.h"
 
@@ -32,8 +32,7 @@ class PageReaders {
     std::size_t in_flight = 0;
   };
 
-  PageReaders(std::vector<std::unique_ptr<ScheduleStore>> stores,
-              const SchedulerDeps::ThreadStarter& starter,
+  PageReaders(std::vector<std::unique_ptr<ScheduleStore>> stores, const ThreadStarter& starter,
               std::function<void(std::string_view)> on_page_published);
   ~PageReaders();
 

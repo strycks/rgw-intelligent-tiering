@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "tiering/agent/metrics.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/bounded_queue.h"
 #include "tiering/error.h"
 #include "tiering/store.h"
@@ -57,11 +58,7 @@ void Reaper::start(const std::stop_token& external_stop) {
       auto entry = [this, raw](const std::stop_token& /*unused*/) {
         worker(stop_source_.get_token(), raw);
       };
-      if (thread_starter_) {
-        workers_.push_back(thread_starter_(std::move(entry)));
-      } else {
-        workers_.emplace_back(std::move(entry));
-      }
+      workers_.push_back(spawn_thread(thread_starter_, std::move(entry)));
     }
   } catch (...) {
     stop_source_.request_stop();

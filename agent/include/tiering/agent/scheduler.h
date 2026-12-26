@@ -9,7 +9,6 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "tiering/agent/config.h"
@@ -18,6 +17,7 @@
 #include "tiering/agent/metrics.h"
 #include "tiering/agent/reaper.h"
 #include "tiering/agent/schedule_oid.h"
+#include "tiering/agent/thread_group.h"
 #include "tiering/clock.h"
 #include "tiering/error.h"
 #include "tiering/store.h"
@@ -37,8 +37,6 @@ struct Selection {
 };
 
 struct SchedulerDeps {
-  using ThreadStarter = std::function<std::jthread(std::function<void(std::stop_token)>)>;
-
   Config config;
   std::int64_t day_seconds = 0;
   Clock& clock;
