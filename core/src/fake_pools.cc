@@ -273,6 +273,15 @@ class Counter final : public Values<CounterStore, FakePool::Counter> {
  public:
   using Values::Values;
   using Fields = std::map<std::string, std::string>;
+  std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
+                                                    View key) override {
+    std::vector<Result<void>> results;
+    results.reserve(items.size());
+    for (const auto& item : items) {
+      results.push_back(compare_and_delete(item.oid, key, item.expected));
+    }
+    return results;
+  }
   std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
     std::vector<ReadResult> results;
     results.reserve(oids.size());

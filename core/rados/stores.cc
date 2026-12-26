@@ -237,22 +237,23 @@ class State final : public Values<StateStore> {
 };
 
 // librados writes into the slot until completion. Drain even on exceptional exit.
-struct CounterRead {
-  Buffers values;
+template <class Operation>
+struct CounterSlot {
+  std::conditional_t<std::is_same_v<Operation, Write>, std::nullptr_t, Buffers> values{};
   int status = 0;
-  librados::ObjectReadOperation op;
+  Operation op;
   struct Release {
     void operator()(librados::AioCompletion* completion) const { completion->release(); }
   };
   std::unique_ptr<librados::AioCompletion, Release> completion;
   int submitted = -EINVAL;
 
-  CounterRead() = default;
-  CounterRead(const CounterRead&) = delete;
-  CounterRead& operator=(const CounterRead&) = delete;
-  CounterRead(CounterRead&&) = delete;
-  CounterRead& operator=(CounterRead&&) = delete;
-  ~CounterRead() { wait(); }
+  CounterSlot() = default;
+  CounterSlot(const CounterSlot&) = delete;
+  CounterSlot& operator=(const CounterSlot&) = delete;
+  CounterSlot(CounterSlot&&) = delete;
+  CounterSlot& operator=(CounterSlot&&) = delete;
+  ~CounterSlot() { wait(); }
 
   void wait() {
     if (submitted == 0 && completion) {
@@ -278,8 +279,41 @@ struct CounterRead {
 class Counter final : public Values<CounterStore> {
  public:
   using Values::Values;
+  std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
+                                                    View key) override {
+    std::vector<CounterSlot<Write>> slots(items.size());
+    std::vector<Result<void>> results(items.size());
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      const auto& [oid, expected] = items[i];
+      if (expected.empty()) {
+        results[i] = fail(ErrorKind::kInvalid, "empty delete comparison");
+        continue;
+      }
+      if (oid.contains('\0')) {
+        results[i] = fail(ErrorKind::kPermanent, "NUL in object name");
+        continue;
+      }
+      auto& slot = slots[i];
+      slot.op.assert_exists();
+      compare(slot.op, key, expected, slot.status);
+      slot.op.omap_rm_keys({std::string(key)});
+      slot.completion.reset(librados::Rados::aio_create_completion());
+      slot.submitted = ctx_.io.aio_operate(oid, slot.completion.get(), &slot.op);
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      if (results[i]) {
+        auto& slot = slots[i];
+        slot.wait();
+        const int code = write_errno(slot.submitted, {&slot.status, 1});
+        if (code != 0) {
+          results[i] = fail(compare_error_kind(code), "write " + items[i].oid, code);
+        }
+      }
+    }
+    return results;
+  }
   std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
-    std::vector<CounterRead> slots(oids.size());
+    std::vector<CounterSlot<librados::ObjectReadOperation>> slots(oids.size());
     const std::set<std::string> keys{std::string(key)};
     for (std::size_t i = 0; i < oids.size(); ++i) {
       if (oids[i].contains('\0')) {

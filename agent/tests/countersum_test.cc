@@ -112,6 +112,11 @@ struct ReverseReads final : CounterStore {
     ADD_FAILURE();
     return {};
   }
+  std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion>,
+                                                    std::string_view) override {
+    ADD_FAILURE();
+    return {};
+  }
   Result<void> compare_and_delete(std::string_view, std::string_view, std::string_view) override {
     ADD_FAILURE();
     return {};

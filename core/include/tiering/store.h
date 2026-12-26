@@ -104,6 +104,15 @@ class CounterStore : public ObjectLister {
   virtual std::vector<ReadResult> read_each(std::span<const std::string> oids,
                                             std::string_view key) = 0;
 
+  struct Deletion {
+    std::string oid;
+    std::string expected;
+  };
+  // Independent compare_and_delete operations for a single key. Like read_each,
+  // finish all operations and report each result in input order.
+  virtual std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
+                                                            std::string_view key) = 0;
+
   // Returns only the keys that exist. Values are unparsed, so that a caller can compare against
   // exactly the bytes it saw, even if they are not a valid counter.
   virtual Result<std::map<std::string, std::string>> read(std::string_view oid,

@@ -466,6 +466,31 @@ TEST_P(Stores, PreservesMalformedCounterBytesAndRejectsMalformedRecords) {
   expect_error(mode->read_day_seconds(), ErrorKind::kInvalid);
 }
 
+TEST_P(Stores, DeletesEachCounterIndependentlyInInputOrder) {
+  EXPECT_TRUE(counter->compare_and_delete_each({}, "key").empty());
+  const std::string binary("a\0b", 3);
+  seed(FakePool::Counter, "first", "key", binary);
+  seed(FakePool::Counter, "changed", "key", "01");
+  seed(FakePool::Counter, "other", "other", "1");
+  seed(FakePool::Counter, "last", "key", "4");
+  const std::vector<CounterStore::Deletion> items{
+      {"first", binary},           {"changed", "1"}, {"missing", "1"}, {"other", "1"}, {"last", ""},
+      {std::string(1, '\0'), "4"}, {"last", "4"}};
+  auto results = counter->compare_and_delete_each(items, "key");
+  ASSERT_EQ(results.size(), items.size());
+  EXPECT_TRUE(results[0]);
+  expect_error(results[1], ErrorKind::kConflict);
+  expect_error(results[2], ErrorKind::kNotFound);
+  expect_error(results[3], ErrorKind::kConflict);
+  expect_error(results[4], ErrorKind::kInvalid);
+  expect_error(results[5], ErrorKind::kPermanent);
+  EXPECT_TRUE(results[6]);
+  auto reads = counter->read_each(std::array<std::string, 3>{"first", "changed", "last"}, "key");
+  expect_value(reads[0], std::nullopt);
+  expect_value(reads[1], "01");
+  expect_value(reads[2], std::nullopt);
+}
+
 TEST_P(Stores, ReadsEachCounterInInputOrder) {
   EXPECT_TRUE(counter->read_each({}, "key").empty());
   std::vector<std::string> names;
