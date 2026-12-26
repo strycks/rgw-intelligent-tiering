@@ -15,4 +15,5 @@ include(GoogleTest)
 
 add_subdirectory(core)
 add_subdirectory(algo)
+add_subdirectory(ingress)
 add_subdirectory(transitiond)
