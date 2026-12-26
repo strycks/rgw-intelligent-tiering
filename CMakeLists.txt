@@ -19,3 +19,8 @@ add_subdirectory(ingress)
 add_subdirectory(transitiond)
 add_subdirectory(agent)
 add_subdirectory(sender)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME Docs.ConfigurationKeysMatchParsers
+         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_config_docs.py
+                 ${CMAKE_CURRENT_SOURCE_DIR})
