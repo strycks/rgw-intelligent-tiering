@@ -43,6 +43,11 @@ struct TestHooks {
   std::latch* reply_sent = nullptr;
   std::stop_source* cancel_on_recv = nullptr;
   std::atomic<bool> return_eagain_on_recv{false};
+
+  // The client's send number `sends_before_close` (from 0) waits until the peer has closed.
+  std::latch* peer_closed = nullptr;
+  std::atomic<int> sends_before_close{0};
+  std::atomic<int> send_errno{0};
 };
 
 TestHooks& test_hooks() {
@@ -79,13 +84,21 @@ ssize_t real_send(int, const void*, size_t, int) asm("__real_send");
 ssize_t wrapped_send(int, const void*, size_t, int) asm("__wrap_send");
 
 ssize_t wrapped_send(int fd, const void* data, size_t size, int flags) {
+  auto& hooks = test_hooks();
+  if (hooks.peer_closed != nullptr && hooks.sends_before_close.fetch_sub(1) == 0) {
+    hooks.peer_closed->wait();
+  }
   if (size > 1024) {
     int small = 1024;
     // SOL_SOCKET/SO_SNDBUF are specified in <sys/socket.h>.
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));  // NOLINT(misc-include-cleaner)
     size = 1;
   }
-  return real_send(fd, data, size, flags);
+  const auto n = real_send(fd, data, size, flags);
+  if (n < 0) {
+    hooks.send_errno.store(errno);
+  }
+  return n;
 }
 
 int real_connect(int, const sockaddr*, socklen_t) asm("__real_connect");
@@ -233,6 +246,7 @@ struct SocketClient : testing::Test {
     hooks.reply_sent = nullptr;
     hooks.cancel_on_recv = nullptr;
     hooks.return_eagain_on_recv.store(false);
+    hooks.peer_closed = nullptr;
     address.sun_family = AF_UNIX;
     std::ranges::copy(path, address.sun_path);
     unlink(path.c_str());
@@ -281,6 +295,37 @@ struct SocketClient : testing::Test {
         hold_open->wait();
       }
     });
+  }
+
+  // Calls a peer that sends `bytes` and closes without reading, before the client's send number
+  // `sends_before_close`.
+  Result<TransitionResponse> call_closing_peer(const std::vector<std::byte>& bytes, bool discover,
+                                               int sends_before_close) {
+    std::latch closed{1};
+    auto& hooks = test_hooks();
+    hooks.sends_before_close.store(sends_before_close);
+    hooks.peer_closed = &closed;
+    std::jthread server([&] {
+      Release closed_guard{closed};
+      Fd peer{accept_peer()};
+      ASSERT_GE(peer.value, 0);
+      if (sends_before_close > 0) {
+        pollfd readable{peer.value, POLLIN, 0};
+        ASSERT_EQ(real_poll(&readable, 1, 5000), 1);
+      }
+      // real_send, because the hook is only for the client.
+      ASSERT_EQ(real_send(peer.value, bytes.data(), bytes.size(), MSG_NOSIGNAL),
+                static_cast<ssize_t>(bytes.size()));
+      close(std::exchange(peer.value, -1));
+    });
+    auto sent = request;
+    if (discover) {
+      sent.target_storage_class.clear();
+    }
+    auto result = discover ? client.discover(sent, 5s, {}) : client.transition(sent, 5s, {});
+    server.join();
+    hooks.peer_closed = nullptr;
+    return result;
   }
 
   static auto reply(const std::string& job = "job") {
@@ -377,6 +422,85 @@ TEST_F(SocketClient, RejectsBrokenRepliesAfterWrite) {
   check(false);
   request.target_storage_class.clear();
   check(true);
+}
+
+TEST_F(SocketClient, ReadsWaitingReplyWhenSendFails) {
+  TransitionResponse overloaded;
+  overloaded.outcome = TransitionOutcome::kOverloaded;
+  const auto bytes = encode_transition_response(overloaded).value();
+  // A key this long makes the client send in more than one step.
+  request.object.storage_key = std::string(1024, 'k');
+
+  for (bool discover : {false, true}) {
+    for (int sends_before_close : {0, 1}) {
+      SCOPED_TRACE(testing::Message()
+                   << "discover=" << discover << " sends=" << sends_before_close);
+      auto result = call_closing_peer(bytes, discover, sends_before_close);
+      ASSERT_TRUE(result) << result.error().message;
+      EXPECT_EQ(result->outcome, TransitionOutcome::kOverloaded);
+    }
+  }
+}
+
+TEST_F(SocketClient, KeepsSendErrorWithoutValidReply) {
+  auto truncated = reply();
+  truncated.pop_back();
+  request.object.storage_key = std::string(1024, 'k');
+
+  for (const auto& bytes : {std::vector<std::byte>{}, truncated, reply("wrong")}) {
+    for (bool discover : {false, true}) {
+      for (int sends_before_close : {0, 1}) {
+        SCOPED_TRACE(testing::Message() << "reply bytes=" << bytes.size() << " discover="
+                                        << discover << " sends=" << sends_before_close);
+        auto result = call_closing_peer(bytes, discover, sends_before_close);
+        ASSERT_FALSE(result);
+        EXPECT_TRUE(result.error().message.starts_with("write request frame"));
+        EXPECT_EQ(result.error().code, test_hooks().send_errno.load());
+        // Only a transition that was partly sent can still be running.
+        EXPECT_EQ(result.error().kind, !discover && sends_before_close > 0
+                                           ? ErrorKind::kUnknownOutcome
+                                           : ErrorKind::kTransient);
+      }
+    }
+  }
+}
+
+TEST_F(SocketClient, StopWhileReadingAfterFailedSendIsReported) {
+  request.object.storage_key = std::string(1024, 'k');
+  auto& hooks = test_hooks();
+
+  for (int sends_before_close : {0, 1}) {
+    SCOPED_TRACE(testing::Message() << "sends=" << sends_before_close);
+    std::stop_source cancel;
+    std::latch closed{1};
+    std::latch done{1};
+    hooks.sends_before_close.store(sends_before_close);
+    hooks.peer_closed = &closed;
+    hooks.cancel_on_recv = &cancel;
+    hooks.return_eagain_on_recv.store(true);
+    hooks.hold_first_recv.store(true);
+    // This peer only stops reading, so the client's send fails but its read has to wait.
+    std::jthread server([&] {
+      Release closed_guard{closed};
+      Fd peer{accept_peer()};
+      ASSERT_GE(peer.value, 0);
+      if (sends_before_close > 0) {
+        pollfd readable{peer.value, POLLIN, 0};
+        ASSERT_EQ(real_poll(&readable, 1, 5000), 1);
+      }
+      ASSERT_EQ(shutdown(peer.value, SHUT_RD), 0);
+      closed_guard.count_down();
+      done.wait();
+    });
+    auto result = client.transition(request, 5s, cancel.get_token());
+    done.count_down();
+    server.join();
+    hooks.peer_closed = nullptr;
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ECANCELED);
+    EXPECT_EQ(result.error().kind,
+              sends_before_close > 0 ? ErrorKind::kUnknownOutcome : ErrorKind::kCancelled);
+  }
 }
 
 TEST_F(SocketClient, DiscoverFailureIsNotMisclassifiedAsCancelledOnConcurrentStop) {

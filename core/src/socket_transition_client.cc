@@ -274,8 +274,18 @@ Result<TransitionResponse> SocketTransitionClient::call(TransitionOp op,
     return std::unexpected(ok.error());
   }
   if (auto ok = exchange.write_frame(*frame, op == TransitionOp::kTransition); !ok) {
+    // A full daemon answers and closes without reading the request, so its answer can already be
+    // waiting when the send fails. Without a valid answer, report the send error. Report a stop as
+    // such, so that a call cancelled before any byte was sent does not count as a daemon failure.
+    if (ok.error().code == EPIPE || ok.error().code == ECONNRESET) {
+      auto reply = exchange.read_reply(request.job_id);
+      if (reply || reply.error().code == ECANCELED) {
+        return reply;
+      }
+    }
     return std::unexpected(ok.error());
   }
+
   return exchange.read_reply(request.job_id);
 }
 }  // namespace tiering

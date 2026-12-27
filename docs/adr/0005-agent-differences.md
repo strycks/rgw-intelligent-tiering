@@ -58,3 +58,16 @@ Go calls the transition client with the canceled context. In C++, `discover` and
 incrementing `discover_rpc_calls` or setting `drop_detail`, and can skip the first transition
 attempt after claiming `PENDING`. The local shutdown does not count as a breaker failure, and the
 pending lease remains for recovery.
+
+## Answer that is waiting when a send fails
+
+A full daemon answers `OVERLOADED` and closes the connection without reading the request. If it
+closes before the agent has sent everything, the send fails with `EPIPE` or `ECONNRESET`. Go
+reports that error without reading. C++ first reads the answer and uses it if it is valid;
+otherwise it reports the send error as Go does.
+
+For a transition, Go therefore records `UNKNOWN`, does not retry, and holds the object until its
+lease ends (`lease_ms`). C++ records `OVERLOADED` and retries within the attempt and lease
+limits. If the last answer is still a refusal, it shortens the lease to
+`transition_requeue_delay_ms` from now, unless the lease ends earlier. A discovery is dropped in
+both versions; C++ names the real reason.
