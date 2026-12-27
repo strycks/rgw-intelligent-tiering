@@ -42,7 +42,10 @@ Directories appear when their component starts. Unit tests live in `<component>/
 
 - Comments explain why, in plain English, for a reader who has only this repository. Never refer to
   plans, tasks, review rounds, chat sessions or internal test IDs.
-- One responsibility per file. A file over about 500 lines needs a reason to stay whole.
+- One responsibility per file. A file over about 500 lines of code needs a reason to stay whole.
+  Blank lines and comments do not count: never pack code to stay under the limit.
+- Separate the steps of a long function with blank lines. Comment every order of writes that matters,
+  what a crash at that point leaves behind, and every error that is dropped on purpose.
 - Test names describe behavior: `TEST(Worker, DropsTaskWhenDayChangesInLane)`.
 - READMEs say what a component is and how to run it, within about 100 lines. Reference material goes
   in `docs/`. State each fact in one place and link to it.
