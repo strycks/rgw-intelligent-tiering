@@ -19,6 +19,7 @@ int usage(std::string_view message) {
   std::cerr << message << '\n';
   return 2;
 }
+
 int digit(unsigned char c) {
   if (c >= '0' && c <= '9') {
     return c - '0';
@@ -31,6 +32,7 @@ int digit(unsigned char c) {
   }
   return -1;
 }
+
 int parse_object(const tools::Flags& flags, ObjectId& object) {
   object.bucket = {flags.at("tenant").value, flags.at("bucket-instance").value};
   const auto& hex = flags.at("key-hex").value;
@@ -63,6 +65,7 @@ int parse_object(const tools::Flags& flags, ObjectId& object) {
   return 0;
 }
 }  // namespace
+
 int dispatch(int argc, char** argv) {
   auto hooks = init_fault_hooks_from_env();
   if (!hooks) {
@@ -148,8 +151,10 @@ int dispatch(int argc, char** argv) {
 }
 }  // namespace tiering::agent::cli
 
-int main(int argc, char** argv) try {
-  return tiering::agent::cli::dispatch(argc, argv);
-} catch (const std::exception& e) {
-  return tiering::agent::cli::failure("run", e.what());
+int main(int argc, char** argv) {
+  try {
+    return tiering::agent::cli::dispatch(argc, argv);
+  } catch (const std::exception& e) {
+    return tiering::agent::cli::failure("run", e.what());
+  }
 }
