@@ -1,5 +1,9 @@
 # RGW Intelligent Tiering
 
+> **Early development.** This is a C++ rewrite, made in December 2026 for Ceph v21.2.2, of the
+> [original Go prototype](https://github.com/strycks/rgw-intelligent-tiering-go) from
+> August–October 2026 (for Ceph v18.2.5). It is not production-ready.
+
 RGW Intelligent Tiering automatically moves Ceph Object Gateway (RGW) objects between storage
 classes based on an access score counted from eligible GET, PUT, destination CopyObject, and
 CompleteMultipartUpload requests. It is for Ceph operators who want access-driven tiering without
@@ -92,8 +96,6 @@ processes before running `tools/ceph/vstart.sh stop`.
 
 ## Status and limits
 
-- Early development against Ceph v21.2.2. This is a C++ rewrite of the
-  [original Go version](https://github.com/strycks/rgw-intelligent-tiering-go).
 - Not affiliated with or endorsed by the Ceph project.
 - Access capture fails open and has no durable buffering: events missed while ingress is down or
   overloaded are dropped without affecting S3 requests (see [ingress](docs/design/ingress.md#known-limits)).
