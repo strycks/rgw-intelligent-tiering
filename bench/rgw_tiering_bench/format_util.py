@@ -177,7 +177,7 @@ def _go_escape_html(text: str) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def _encode_go_json(obj: Any, indent: int | None, level: int) -> str:
+def _encode_go_json(obj: Any, indent: int | None, level: int, *, sort_keys: bool) -> str:
     if obj is None:
         return "null"
     if isinstance(obj, bool):
@@ -192,35 +192,40 @@ def _encode_go_json(obj: Any, indent: int | None, level: int) -> str:
         if not obj:
             return "[]"
         if indent is None:
-            return "[" + ",".join(_encode_go_json(x, None, 0) for x in obj) + "]"
+            return (
+                "[" + ",".join(_encode_go_json(x, None, 0, sort_keys=sort_keys) for x in obj) + "]"
+            )
         pad_in = " " * (indent * (level + 1))
         pad_out = " " * (indent * level)
-        items = [f"{pad_in}{_encode_go_json(x, indent, level + 1)}" for x in obj]
+        items = [
+            f"{pad_in}{_encode_go_json(x, indent, level + 1, sort_keys=sort_keys)}" for x in obj
+        ]
         return "[\n" + ",\n".join(items) + "\n" + pad_out + "]"
     if isinstance(obj, dict):
         if not obj:
             return "{}"
-        sorted_items = sorted(obj.items(), key=lambda kv: str(kv[0]))
+        items_iter = sorted(obj.items(), key=lambda kv: str(kv[0])) if sort_keys else obj.items()
         if indent is None:
             pairs = [
-                f"{_encode_go_json(str(k), None, 0)}:{_encode_go_json(v, None, 0)}"
-                for k, v in sorted_items
+                f"{_encode_go_json(str(k), None, 0, sort_keys=sort_keys)}:"
+                f"{_encode_go_json(v, None, 0, sort_keys=sort_keys)}"
+                for k, v in items_iter
             ]
             return "{" + ",".join(pairs) + "}"
         pad_in = " " * (indent * (level + 1))
         pad_out = " " * (indent * level)
         pairs = [
-            f"{pad_in}{_encode_go_json(str(k), indent, level + 1)}: "
-            f"{_encode_go_json(v, indent, level + 1)}"
-            for k, v in sorted_items
+            f"{pad_in}{_encode_go_json(str(k), indent, level + 1, sort_keys=sort_keys)}: "
+            f"{_encode_go_json(v, indent, level + 1, sort_keys=sort_keys)}"
+            for k, v in items_iter
         ]
         return "{\n" + ",\n".join(pairs) + "\n" + pad_out + "}"
     raise TypeError(f"unsupported JSON type: {type(obj).__name__}")
 
 
-def go_json_dumps(obj: Any, *, indent: int | None = None) -> str:
+def go_json_dumps(obj: Any, *, indent: int | None = None, sort_keys: bool = False) -> str:
     """Serialize JSON matching Go's encoding/json (HTML escaping, float format, UTF-8)."""
-    return _encode_go_json(obj, indent, 0)
+    return _encode_go_json(obj, indent, 0, sort_keys=sort_keys)
 
 
 def format_flatten_number(val: int | float) -> str:

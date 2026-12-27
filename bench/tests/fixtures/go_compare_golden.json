@@ -1,0 +1,6 @@
+{
+  "ev_a": "<EV_A>",
+  "ev_b": "<EV_B>",
+  "compare_csv": "run_id,system,n_observed,list_interval_s,storage_class,first_lo_s,first_hi_s,all_lo_s,all_hi_s,ramp_min_s,ramp_max_s,rate_min_obj_s,rate_max_obj_s,settle_status\nRUN_AGENT_1,agent,100,10,COLD,0.000,77.200,75.100,88.999,0.000,88.999,1.124,,SETTLED\nRUN_AGENT_1,agent,100,10,GLACIER,75.100,88.999,95.000,110.000,6.000,34.900,2.865,16.667,SETTLED\nRUN_LC_1,lifecycle,100,10,COLD,0.000,77.200,75.100,88.999,0.000,88.999,1.124,,SETTLED\nRUN_LC_1,lifecycle,100,10,GLACIER,75.100,88.999,95.000,110.000,6.000,34.900,2.865,16.667,SETTLED\n",
+  "compare_json": "{\n  \"runs\": [\n    {\n      \"evidence\": \"<EV_A>\",\n      \"run_id\": \"RUN_AGENT_1\",\n      \"system\": \"agent\",\n      \"day_seconds\": 86400,\n      \"day_seconds_source\": \"config\"\n    },\n    {\n      \"evidence\": \"<EV_B>\",\n      \"run_id\": \"RUN_LC_1\",\n      \"system\": \"lifecycle\",\n      \"day_seconds\": 86400,\n      \"day_seconds_source\": \"config\"\n    }\n  ],\n  \"checked_fields\": {\n    \"object_count\": 100,\n    \"object_size\": \"64KiB\",\n    \"storage_classes\": [\n      \"STANDARD\",\n      \"COLD\",\n      \"GLACIER\"\n    ],\n    \"target_storage_class\": \"GLACIER\",\n    \"list_interval_s\": 10,\n    \"day_seconds\": 86400\n  }\n}\n"
+}

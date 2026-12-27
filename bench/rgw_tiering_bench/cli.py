@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from .compare import run_compare
 from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, ConfigError, load_config
 from .export import ExportError, export_run
 from .pack import PackError, pack_run
@@ -167,7 +168,29 @@ def _run_export(
     return EXIT_OK
 
 
+def _run_compare(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parser = _ArgParser(err, "rgw-tiering-bench compare")
+    parser.add_argument("--evidence", action="append", default=[])
+    parser.add_argument("--out", default="")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    code, error_msg = run_compare(ns.evidence, ns.out, stderr=err, stop_event=stop_event)
+    if error_msg is not None:
+        err.write(f"compare error: {error_msg}\n")
+    return code
+
+
 _HANDLERS: dict[str, Handler] = {
+    "compare": _run_compare,
     "export": _run_export,
     "mark": _run_mark,
     "pack": _run_pack,
@@ -209,6 +232,8 @@ def run_cli(
             return _run_export(rest, out, err, stop_event=stop_event)
         if subcmd == "mark":
             return _run_mark(rest, out, err, stop_event=stop_event)
+        if subcmd == "compare":
+            return _run_compare(rest, out, err, stop_event=stop_event)
         return handler(rest, out, err)
 
 

@@ -149,7 +149,7 @@ def flatten_map(prefix: str, mapping: dict[str, Any], dest: dict[str, str]) -> N
             flatten_map(full_key, val, dest)
         elif isinstance(val, list):
             try:
-                dest[full_key] = go_json_dumps(val, indent=None)
+                dest[full_key] = go_json_dumps(val, indent=None, sort_keys=True)
             except (TypeError, ValueError):
                 dest[full_key] = ""
         elif val is None:
