@@ -1,41 +1,32 @@
 # RGW access sender
 
 [postrequest.lua](postrequest.lua) loads a C11 module in RGW after each request. It checks
-the bucket placement target first. Only `intelligent-tiering` buckets qualify, regardless
-of storage class.
-
-| RGW operation | HTTP method | Counted responses |
-|---|---|---|
-| `get_obj` | GET | 200 or 206 |
-| `put_obj` | PUT | 200 without an `uploadId` parameter |
-| `copy_obj` | PUT | 200, destination only |
-| `complete_multipart` | POST | 200 |
-
-The module sends one RGWA v1 datagram to [ingress](../ingress/README.md). Empty and
-literal `null` instances both identify the null version. The encoded identity fits in
-4,096 bytes. A missing socket, full queue, invalid identity or Lua error loses the event.
-There is no retry and the S3 response is unchanged.
+the bucket placement target first (`intelligent-tiering` only) and sends one RGWA v1 datagram
+to [ingress](../ingress/README.md) without retrying or affecting the S3 response. See
+[design/sender.md](../docs/design/sender.md) for tracked operations, identity limits, and error
+codes, and [configuration.md](../docs/configuration.md#sender) for Lua settings.
 
 ## Build and install
 
-Install the Lua 5.4 development package matching RGW and run from the project root.
+Install the Lua 5.4 development package matching RGW (the module uses host Lua symbols, not Ceph
+linkage) and run from the project root:
 
 ```sh
 cmake --preset release
 cmake --build --preset release --target rgw_tiering_sender
-install -D -m 755 build-release/sender/rgw_tiering_sender.so /opt/rgw-tiering/rgw_tiering_sender.so
 ```
 
-RGW provides the Lua symbols. Install the module on every gateway, in a directory
-writable only by administrators. Set the paths in the script to match the module and
-the ingress socket (default `/run/rgw-tiering/access.sock`). RGW needs permission to
-load the module and send to the socket.
+Follow [deployment.md](../docs/operations/deployment.md#step-8-install-the-sender) to create
+`/opt/rgw-tiering`, stage and rename `rgw_tiering_sender.so` on the same filesystem, edit
+`sender/postrequest.lua` with the deployed module and socket paths (for example
+`/run/rgw-tiering/ingress/access.sock` instead of the default `/run/rgw-tiering/access.sock`),
+and restart RGW after upload.
 
-Inspect the existing script before installing. A put replaces the script for that context.
+Inspect the existing script before installing. A put replaces the script for that context:
 
 ```sh
 radosgw-admin script get --context postrequest
-radosgw-admin script put --context postrequest --infile sender/postrequest.lua
+radosgw-admin script put --context postrequest --infile /opt/rgw-tiering/postrequest.lua
 ```
 
 RGW looks up scripts by bucket tenant. For a tenant, add `--tenant "$tenant" --uid "$uid"`
