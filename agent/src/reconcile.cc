@@ -79,6 +79,7 @@ struct Scan {
   }
 
   Result<void> list(ObjectLister& pool, std::string_view what, const ObjectVisitor& visit) {
+    // Charge one token before opening the iterator and one more per 1000 visited object names.
     if (limiter.wait(stop).stopped) {
       return cancelled();
     }
@@ -101,6 +102,8 @@ struct Scan {
   }
 
   Result<void> discover() {
+    // Unparseable control names and non-cancellation read failures are counted and skipped;
+    // cancellation aborts the scan.
     auto listed = list(r.control, "control oids", [&](std::string_view oid) -> Result<void> {
       auto id = parse_control_oid(oid);
       if (!id) {
@@ -125,6 +128,7 @@ struct Scan {
       return listed;
     }
     summary.controls = controls.size();
+
     for (const auto& [id, ctl] : controls) {
       if (stop.stop_requested()) {
         return cancelled();
@@ -146,6 +150,7 @@ struct Scan {
       }
     }
     summary.purge_due_buckets = due.size();
+
     std::map<std::uint32_t, std::size_t> order;
     for (std::size_t i = 0; i < r.ingress_ids.size(); ++i) {
       order[r.ingress_ids[i]] = i;
@@ -200,6 +205,7 @@ struct Scan {
     c.page = std::move(*page);
     c.pos = 0;
     if (c.empty()) {
+      // Guard against a store reporting more=true with an empty page so callers never spin.
       c.page.more = false;
     }
     return {};
@@ -258,6 +264,7 @@ struct Scan {
           ++summary.errors;
           return {};
         }
+        // Insert a hint only on a positive delta; a lower total can reflect partial GC.
         if (total <= decoded->last_cnt) {
           return {};
         }
@@ -306,6 +313,7 @@ struct Scan {
           break;
         }
         ++summary.keys;
+        // Consume every stream matching `*key` even if one value fails so the merge stays aligned.
         std::int64_t total = 0;
         bool bad = false;
         for (auto& c : streams) {
@@ -356,6 +364,8 @@ struct Scan {
     const auto removed = summary.removed_oids;
     bool purged = false;
     if (!dry_run) {
+      // Remove schedule, counter, then state objects before marking PURGED. The DELETED control
+      // record stays the durable retry marker until mark_purged succeeds.
       if (auto result = remove_all(r.schedule, bucket.schedule); !result) {
         return result;
       }
@@ -441,6 +451,7 @@ struct Scan {
         if (result.error().kind == ErrorKind::kCancelled) {
           return result;
         }
+        // Independent groups can still be repaired.
         ++summary.errors;
       }
     }

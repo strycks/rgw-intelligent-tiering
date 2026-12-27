@@ -14,6 +14,7 @@
 #include "tiering/store.h"
 
 namespace tiering::agent {
+// Aggregate counters emitted as the final `reconcile_summary` JSON line.
 struct ReconcileSummary {
   std::size_t controls = 0;
   std::size_t counter_oids = 0;
@@ -30,11 +31,14 @@ struct ReconcileSummary {
   Result<std::string> line() const;
 };
 
+// Error returned by Reconciler::run() paired with the partial counters collected before failure.
 struct ReconcileFailure {
   Error error;
   ReconcileSummary summary;
 };
 
+// Scans control, counter, state, and schedule pools to restore missing schedule hints and purge
+// expired deleted buckets under a rate limit. Safe to call once per run; callers own all stores.
 struct Reconciler {
   const Config& config;
   std::int64_t day_seconds;
@@ -45,6 +49,9 @@ struct Reconciler {
   ScheduleStore& schedule;
   ControlStore& control;
 
+  // Runs a full reconcile pass and writes JSON log lines to `output`. When `dry_run` is true,
+  // emits intended hints and purges without mutating stores. Non-cancellation errors in individual
+  // groups or removals are counted in summary.errors so the rest of the pass continues.
   std::expected<ReconcileSummary, ReconcileFailure> run(bool dry_run, std::ostream& output,
                                                         std::stop_token stop = {}) const;
 };
