@@ -93,9 +93,7 @@ def test_prom_query_range_disabled_verbatim_and_error(tmp_path: Path) -> None:
 
         _, err = client.query_range("failing_query", start, end, 15)
         assert err is not None and "HTTP 400" in err
-
-        client.collect_all(tmp_path, start, end, 15)
-        assert (tmp_path / "health.json").read_bytes() == fake_resp
+        del tmp_path
 
 
 def test_prom_availability_cases(tmp_path: Path) -> None:
@@ -215,3 +213,29 @@ def test_prom_availability_cases(tmp_path: Path) -> None:
     d9 = tmp_path / "disabled"
     PromClient("").check_availability(d9, queries)
     assert json.loads((d9 / "availability.json").read_text(encoding="utf-8"))["status"] == "SKIPPED"
+
+
+def test_prom_check_availability_stops_before_second_request(tmp_path: Path) -> None:
+    queries = load_queries()
+    stop = threading.Event()
+    paths: list[str] = []
+
+    class _StopAfterBuildinfo(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            paths.append(self.path)
+            if self.path == "/api/v1/status/buildinfo":
+                stop.set()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status":"success","data":{"version":"2.45.0"}}')
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"success","data":["ceph_health_status"]}')
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    with _serve(_StopAfterBuildinfo) as url, pytest.raises(InterruptedError):
+        PromClient(url).check_availability(tmp_path / "stop_avail", queries, stop_event=stop)
+    assert paths == ["/api/v1/status/buildinfo"]

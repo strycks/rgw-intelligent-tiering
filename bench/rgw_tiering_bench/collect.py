@@ -86,12 +86,41 @@ def _read_preflight_ids(rdir: Path, add_error: _AddError) -> dict[str, str]:
         return ids
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        for img in manifest.get("images", []) if isinstance(manifest, dict) else []:
-            if isinstance(img, dict):
-                key = f"{img.get('host', '')}/rgw-tiering-{img.get('component', '')}"
-                ids[key] = str(img.get("container_id", ""))
     except (OSError, ValueError) as exc:
         add_error("manifest", f"failed to read manifest.json: {exc}")
+        return ids
+    if not isinstance(manifest, dict):
+        add_error("manifest", "failed to unmarshal manifest.json: expected object")
+        return ids
+    raw_images = manifest.get("images")
+    if raw_images is None:
+        return ids
+    if not isinstance(raw_images, list):
+        add_error(
+            "manifest",
+            f"failed to unmarshal manifest.json: field 'images' must be array, "
+            f"got {type(raw_images).__name__}",
+        )
+        return ids
+    for img in raw_images:
+        if not isinstance(img, dict):
+            add_error(
+                "manifest",
+                f"failed to unmarshal manifest.json: images entry must be object, "
+                f"got {type(img).__name__}",
+            )
+            return {}
+        host = img.get("host")
+        comp = img.get("component")
+        cid = img.get("container_id")
+        if (
+            (host is not None and not isinstance(host, str))
+            or (comp is not None and not isinstance(comp, str))
+            or (cid is not None and not isinstance(cid, str))
+        ):
+            add_error("manifest", "failed to unmarshal manifest.json: image fields must be strings")
+            return {}
+        ids[f"{host or ''}/rgw-tiering-{comp or ''}"] = cid or ""
     return ids
 
 
@@ -229,7 +258,12 @@ def _collect_containers(
                 if not res.stdout:
                     add_error("inspect", "docker inspect stdout is empty", host.name, c_name)
                 else:
-                    atomic_write_bytes(inspect_file, res.stdout)
+                    try:
+                        atomic_write_bytes(inspect_file, res.stdout)
+                    except OSError as exc:
+                        add_error(
+                            "inspect", f"failed to write inspect json: {exc}", host.name, c_name
+                        )
                     try:
                         _, post_id, running, restarts = parse_docker_inspect_strict(
                             res.stdout, allow_single_object=True
@@ -263,19 +297,26 @@ def _collect_containers(
                 if not res.stdout:
                     add_error("logs", "docker logs stdout is empty", host.name, c_name)
                 else:
-                    atomic_write_bytes(stdout_file, res.stdout)
-                    if comp == "agent":
-                        parsed = parse_reader(io.BytesIO(res.stdout), "agent")
-                        if not parsed.entries or parsed.entries[0].event != "startup":
-                            add_error(
-                                "logs",
-                                "agent log head lost "
-                                "(startup event missing; log rotated or truncated)",
-                                host.name,
-                                c_name,
-                            )
+                    try:
+                        atomic_write_bytes(stdout_file, res.stdout)
+                    except OSError as exc:
+                        add_error("logs", f"failed to write stdout log: {exc}", host.name, c_name)
+                    else:
+                        if comp == "agent":
+                            parsed = parse_reader(io.BytesIO(res.stdout), "agent")
+                            if not parsed.entries or parsed.entries[0].event != "startup":
+                                add_error(
+                                    "logs",
+                                    "agent log head lost "
+                                    "(startup event missing; log rotated or truncated)",
+                                    host.name,
+                                    c_name,
+                                )
                 if res.stderr:
-                    atomic_write_bytes(stderr_file, res.stderr)
+                    try:
+                        atomic_write_bytes(stderr_file, res.stderr)
+                    except OSError as exc:
+                        add_error("logs", f"failed to write stderr log: {exc}", host.name, c_name)
             except KeyboardInterrupt:
                 add_error("signal", "collect interrupted", host.name, c_name)
                 interrupted = True
@@ -502,6 +543,9 @@ def run_collect(
         atomic_write_json(ce_path, errors, indent=2)
     except OSError as exc:
         raise CollectError(f"failed to publish {ce_path}: {exc}") from exc
+    if not interrupted and _is_stopped(stop_event):
+        interrupted = True
+        add_error("signal", "collect interrupted")
     if not interrupted:
         try:
             incomplete_path.unlink(missing_ok=True)

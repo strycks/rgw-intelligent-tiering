@@ -306,7 +306,10 @@ def _run_common_tail(
     _check_stopped(stop_event)
     prom_client = PromClient(cfg.prometheus_url)
     queries = load_queries()
-    prom_client.check_availability(run_dir / "prometheus", queries)
+    try:
+        prom_client.check_availability(run_dir / "prometheus", queries, stop_event=stop_event)
+    except InterruptedError as exc:
+        raise PreflightError("preflight interrupted") from exc
     _check_stopped(stop_event)
 
     manifest = {

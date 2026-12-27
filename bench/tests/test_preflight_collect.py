@@ -1291,3 +1291,175 @@ def test_preflight_lifecycle_sigterm_exits_1_and_checks_stop_before_s3(
             stop_event=stop,
         )
     assert lc_calls["n"] == 0
+
+
+def test_collect_late_signal_before_publish_keeps_incomplete_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import threading
+
+    d = tmp_path / "late_sig"
+    d.mkdir()
+    (d / "phases.jsonl").write_text(
+        '{"phase":"put","event":"start","ts":"2026-10-08T12:00:00Z"}\n'
+        '{"phase":"put","event":"end","ts":"2026-10-08T12:05:00Z","status":"OK"}\n',
+        encoding="utf-8",
+    )
+    cfg = _make_agent_cfg(tmp_path, "")
+    cfg.system = "lifecycle"
+    stop = threading.Event()
+    real_replace = os.replace
+
+    def _set_stop_on_ce_publish(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if str(dst) == str(d / "post" / "collect_errors.json"):
+            stop.set()
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", _set_stop_on_ce_publish)
+
+    def _h_lc(_name: str, _argv: list[str]) -> tuple[int, bytes, bytes]:
+        return 0, b"{}", b""
+
+    with pytest.raises(CollectError, match="interrupted"):
+        run_collect(cfg, d, _FakeRunner(_h_lc), stop_event=stop)  # type: ignore[arg-type]
+    assert (d / "post" / "collect_errors.json").is_file()
+    assert (d / "collect.incomplete").exists()
+
+
+def test_collect_manifest_wrong_types_recorded_and_null_images_empty(tmp_path: Path) -> None:
+    cfg = _make_agent_cfg(tmp_path, "")
+    cfg.system = "lifecycle"
+
+    def _h_lc(_name: str, _argv: list[str]) -> tuple[int, bytes, bytes]:
+        return 0, b"{}", b""
+
+    for label, payload, expect_err in [
+        ("obj_images", '{"images":{}}', True),
+        ("int_images", '{"images":3}', True),
+        ("bad_entry", '{"images":[{"host":1}]}', True),
+        ("null_images", '{"images":null}', False),
+    ]:
+        d = tmp_path / label
+        d.mkdir()
+        (d / "manifest.json").write_text(payload, encoding="utf-8")
+        (d / "phases.jsonl").write_text(
+            '{"phase":"put","event":"start","ts":"2026-10-08T12:00:00Z"}\n'
+            '{"phase":"put","event":"end","ts":"2026-10-08T12:05:00Z","status":"OK"}\n',
+            encoding="utf-8",
+        )
+        if expect_err:
+            with pytest.raises(CollectError, match="manifest"):
+                run_collect(cfg, d, _FakeRunner(_h_lc))  # type: ignore[arg-type]
+            errs = json.loads((d / "post" / "collect_errors.json").read_text(encoding="utf-8"))
+            assert any(e["step"] == "manifest" for e in errs), errs
+            assert not (d / "collect.incomplete").exists()
+        else:
+            run_collect(cfg, d, _FakeRunner(_h_lc))  # type: ignore[arg-type]
+            assert (
+                json.loads((d / "post" / "collect_errors.json").read_text(encoding="utf-8")) == []
+            )
+
+    # An invalid entry later in images[] must discard ALL decoded IDs so collect falls back
+    # to preflight/containers/<host>/rgw-tiering-<comp>.json.
+    cfg_ag = _make_agent_cfg(tmp_path, "")
+    cfg_ag.hosts = [HostConfig(name="h1", address="127.0.0.1", components=["agent"])]
+    d_fb = tmp_path / "manifest_discard_all"
+    (d_fb / "preflight" / "containers" / "h1").mkdir(parents=True)
+    ok_inspect = (
+        b'[{"Id":"cid-fallback","RestartCount":0,'
+        b'"State":{"Running":true,"StartedAt":"2026-10-08T12:00:00Z"},"HostConfig":{}}]'
+    )
+    (d_fb / "preflight" / "containers" / "h1" / "rgw-tiering-agent.json").write_bytes(ok_inspect)
+    (d_fb / "manifest.json").write_text(
+        '{"images":[{"host":"h1","component":"agent","container_id":"bad-partial"},3]}',
+        encoding="utf-8",
+    )
+    (d_fb / "phases.jsonl").write_text(
+        '{"phase":"put","event":"start","ts":"2026-10-08T12:00:00Z"}\n'
+        '{"phase":"put","event":"end","ts":"2026-10-08T12:05:00Z","status":"OK"}\n',
+        encoding="utf-8",
+    )
+
+    def _h_ag(name: str, _argv: list[str]) -> tuple[int, bytes, bytes]:
+        if name == "inspect-h1-agent":
+            return 0, ok_inspect, b""
+        return 0, b'2026-10-08T12:00:00Z {"event":"startup","day_seconds":60}\n', b""
+
+    with pytest.raises(CollectError, match="manifest"):
+        run_collect(cfg_ag, d_fb, _FakeRunner(_h_ag))  # type: ignore[arg-type]
+    checks = json.loads((d_fb / "post" / "containers_check.json").read_text(encoding="utf-8"))
+    assert checks[0]["preflight_id"] == "cid-fallback"
+    assert checks[0]["ok"] is True
+
+
+def test_collect_write_errors_do_not_mask_inspect_or_drop_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    cfg = _make_agent_cfg(tmp_path, "")
+    cfg.hosts = [HostConfig(name="h1", address="127.0.0.1", components=["agent"])]
+    ok_inspect = (
+        b'[{"Id":"cid-1","RestartCount":0,'
+        b'"State":{"Running":true,"StartedAt":"2026-10-08T12:00:00Z"},"HostConfig":{}}]'
+    )
+
+    def _h_ok(name: str, _argv: list[str]) -> tuple[int, bytes, bytes]:
+        if name == "inspect-h1-agent":
+            return 0, ok_inspect, b""
+        return 0, b'2026-10-08T12:00:00Z {"event":"startup","day_seconds":60}\n', b"stderr-keep\n"
+
+    def _prep(name: str) -> Path:
+        d = tmp_path / name
+        d.mkdir()
+        (d / "manifest.json").write_text(
+            json.dumps({"images": [{"host": "h1", "component": "agent", "container_id": "cid-1"}]}),
+            encoding="utf-8",
+        )
+        (d / "phases.jsonl").write_text(
+            '{"phase":"put","event":"start","ts":"2026-10-08T12:00:00Z"}\n'
+            '{"phase":"put","event":"end","ts":"2026-10-08T12:05:00Z","status":"OK"}\n',
+            encoding="utf-8",
+        )
+        return d
+
+    real_replace = os.replace
+
+    # 1. Failing inspect write records a file error, still parses inspect, no mismatch.
+    d_insp = _prep("fail_insp_write")
+    insp_target = str(d_insp / "post" / "containers" / "h1" / "rgw-tiering-agent.json")
+
+    def _fail_insp(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if str(dst) == insp_target:
+            raise OSError("disk full")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", _fail_insp)
+    with pytest.raises(CollectError):
+        run_collect(cfg, d_insp, _FakeRunner(_h_ok))  # type: ignore[arg-type]
+    monkeypatch.setattr(os, "replace", real_replace)
+    errs_insp = json.loads((d_insp / "post" / "collect_errors.json").read_text(encoding="utf-8"))
+    assert any("failed to write inspect json" in e["error"] for e in errs_insp), errs_insp
+    assert not any(e["step"] == "containers_check" for e in errs_insp), errs_insp
+    checks = json.loads((d_insp / "post" / "containers_check.json").read_text(encoding="utf-8"))
+    assert checks[0]["ok"] is True
+
+    # 2. Failing stdout.log write records file error and still writes stderr.log independently.
+    d_logs = _prep("fail_stdout_write")
+    stdout_target = str(d_logs / "logs" / "h1" / "rgw-tiering-agent.stdout.log")
+
+    def _fail_stdout(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if str(dst) == stdout_target:
+            raise OSError("disk full")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", _fail_stdout)
+    with pytest.raises(CollectError):
+        run_collect(cfg, d_logs, _FakeRunner(_h_ok))  # type: ignore[arg-type]
+    monkeypatch.setattr(os, "replace", real_replace)
+    errs_logs = json.loads((d_logs / "post" / "collect_errors.json").read_text(encoding="utf-8"))
+    assert any("failed to write stdout log" in e["error"] for e in errs_logs), errs_logs
+    assert (
+        d_logs / "logs" / "h1" / "rgw-tiering-agent.stderr.log"
+    ).read_bytes() == b"stderr-keep\n"

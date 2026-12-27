@@ -6,6 +6,7 @@ from __future__ import annotations
 import http.client
 import importlib.resources
 import json
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -87,6 +88,11 @@ def _http_get_raw(url: str, timeout_s: float) -> tuple[int, bytes, str | None]:
         return int(exc.code), body_bytes, None
 
 
+def _check_stopped(stop_event: threading.Event | None) -> None:
+    if stop_event is not None and stop_event.is_set():
+        raise InterruptedError("prometheus request interrupted")
+
+
 class PromClient:
     """HTTP client for Prometheus availability checks and query_range requests."""
 
@@ -98,8 +104,15 @@ class PromClient:
     def base_url(self) -> str:
         return self._base_url
 
-    def check_availability(self, out_dir: str | Path, queries: list[PromQuery]) -> dict[str, Any]:
+    def check_availability(
+        self,
+        out_dir: str | Path,
+        queries: list[PromQuery],
+        *,
+        stop_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
         """Query /api/v1/status/buildinfo and /api/v1/label/__name__/values."""
+        _check_stopped(stop_event)
         target_dir = Path(out_dir)
         target_dir.mkdir(parents=True, exist_ok=True)
         avail_path = target_dir / "availability.json"
@@ -138,6 +151,7 @@ class PromClient:
             atomic_write_bytes(build_path, build_body)
 
         # 2. GET /api/v1/label/__name__/values
+        _check_stopped(stop_event)
         label_url = f"{self._base_url}/api/v1/label/__name__/values"
         label_err: str | None = None
         available: set[str] = set()
@@ -213,22 +227,3 @@ class PromClient:
             snippet = body.decode("utf-8", errors="replace")
             return body, f"prometheus query_range error HTTP {code}: {snippet}"
         return body, None
-
-    def collect_all(self, out_dir: str | Path, start: datetime, end: datetime, step_s: int) -> None:
-        """Query every entry in queries.json and save responses to <id>.json."""
-        target_dir = Path(out_dir)
-        target_dir.mkdir(parents=True, exist_ok=True)
-        for q in load_queries():
-            body, err = self.query_range(q.expr, start, end, step_s)
-            dest = target_dir / f"{q.id}.json"
-            if err is not None:
-                payload = json.dumps(
-                    {
-                        "status": "ERROR",
-                        "error": err,
-                        "body": body.decode("utf-8", errors="replace"),
-                    }
-                )
-                dest.write_bytes(payload.encode("utf-8"))
-            else:
-                dest.write_bytes(body)
