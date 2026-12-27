@@ -81,6 +81,18 @@ def test_valid_config() -> None:
     assert len(cfg.ingress_hosts()) == 3
 
 
+def test_documented_example_bench_json_loads() -> None:
+    example_path = Path(__file__).resolve().parents[1] / "compose" / "bench.example.json"
+    cfg = load_config(example_path)
+    assert cfg.system == "agent"
+    assert cfg.storage_classes == ["STANDARD", "COLD"]
+    assert cfg.target_storage_class == "COLD"
+    assert cfg.warp_version == "v1.6.1"
+    assert cfg.agent_host() is not None
+    assert cfg.transitiond_host() is not None
+    assert len(cfg.ingress_hosts()) == 1
+
+
 @pytest.mark.parametrize(
     ("name", "body", "err_contains"),
     [

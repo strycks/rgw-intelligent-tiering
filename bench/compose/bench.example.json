@@ -1,0 +1,55 @@
+{
+  "system": "agent",
+  "evidence_root": "/var/tmp/rgw-tiering-bench/evidence",
+  "s3_endpoints": [
+    "http://127.0.0.1:8000"
+  ],
+  "s3_region": "us-east-1",
+  "bucket": "bench-it",
+  "target_storage_class": "COLD",
+  "storage_classes": [
+    "STANDARD",
+    "COLD"
+  ],
+  "warp_cmd": [
+    "warp"
+  ],
+  "warp_version": "v1.6.1",
+  "object_size": "4KiB",
+  "object_count": 200,
+  "put_concurrent": 16,
+  "put_tail_duration": "1s",
+  "get_duration": "30s",
+  "get_concurrent": 16,
+  "list_interval_s": 5,
+  "settle_timeout_s": 600,
+  "stall_window_s": 180,
+  "resettle_timeout_s": 600,
+  "max_container_age_s": 3600,
+  "ceph_cmd": [],
+  "docker_cmd": [
+    "docker"
+  ],
+  "ssh": {
+    "user": "root",
+    "options": [
+      "-o",
+      "BatchMode=yes"
+    ]
+  },
+  "hosts": [
+    {
+      "name": "node-1",
+      "address": "127.0.0.1",
+      "components": [
+        "agent",
+        "transitiond",
+        "ingress"
+      ]
+    }
+  ],
+  "agent_config_in_container": "/etc/rgw-tiering/agent.json",
+  "prometheus_url": "http://127.0.0.1:9090",
+  "prometheus_step_s": 15,
+  "provenance_file": "/var/tmp/rgw-tiering-bench/out/provenance.json"
+}

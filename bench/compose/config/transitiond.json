@@ -13,8 +13,7 @@
   ],
   "allowed_storage_classes": [
     "STANDARD",
-    "COLD",
-    "GLACIER"
+    "COLD"
   ],
   "ceph_cluster": "ceph",
   "ceph_conf": "/etc/ceph/ceph.conf",

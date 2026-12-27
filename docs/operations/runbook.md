@@ -181,6 +181,18 @@ for suppressed job lines. Ingress credits `committed_counter_delta` before sched
   and check OSD latency.
 - **`invalid_truncated_packets`:** check framing, truncation and both identity limits.
 
+#### Lost counts on slow storage
+
+Each worker flushes one batch while `flush_queue_capacity` more (default `1`) can wait. When the
+queue is full, the handoff of the next batch is retried with doubling delays. When either handoff
+limit is reached, the batch is dropped with everything counted into it meanwhile
+(`dropped_delta_handoff`). With the defaults the five attempts are normally used up after about 1.5
+seconds (100, 200, 400 and 800 ms, each ±20%), long before `handoff_max_elapsed_ms`, so raising that
+alone does not help. If `handoff_retry_exhausted` grows, raise both, for example
+`handoff_max_attempts` to `100` and `handoff_max_elapsed_ms` to `60000`. Memory stays bounded by
+`active_max_keys` and `active_max_identity_bytes`: at these limits known keys are still counted, and
+new keys that do not fit are dropped (`active_limit_drop`).
+
 ### `transitiond` errors and exit codes
 
 - **`lookup_fallback_error` / `lookup_fallback_mismatch`:** check access, layout, reshard,

@@ -447,9 +447,9 @@ def test_compose_configs_mounts_and_log_limits() -> None:
 
     # Validate lifecycle.json with the repo's strict parser.
     lc_raw = (cfg_dir / "lifecycle.json").read_bytes()
-    lc = parse_lifecycle_config(lc_raw, ["STANDARD", "COLD", "GLACIER"], "GLACIER")
+    lc = parse_lifecycle_config(lc_raw, ["STANDARD", "COLD"], "COLD")
     assert lc.id
-    assert len(lc.transitions) == 2
+    assert len(lc.transitions) == 1
 
     # Basic syntax checks on vstart override and env.example
     vstart_text = (_COMPOSE_DIR / "compose.vstart.yaml").read_text(encoding="utf-8")
@@ -665,3 +665,19 @@ def test_save_image_gzip_is_deterministic_across_pids(
     monkeypatch.setattr(os, "getpid", lambda: 222)
     _, _, sha2, _ = _save_image_gzip("fake:tag", tmp_path / "b.tar.gz")
     assert sha1 == sha2
+
+
+def test_compose_configs_use_deployment_storage_classes() -> None:
+    cfg_dir = _COMPOSE_DIR / "config"
+    agent = json.loads((cfg_dir / "agent.json").read_text(encoding="utf-8"))
+    transitiond = json.loads((cfg_dir / "transitiond.json").read_text(encoding="utf-8"))
+    ingress = json.loads((cfg_dir / "ingress.json").read_text(encoding="utf-8"))
+
+    tiers = agent["policy"]["tiers"]
+    agent_classes = [t["storage_class"] for t in tiers]
+    assert agent_classes == ["STANDARD", "COLD"]
+    assert tiers[-1]["min_score"] == 0.0
+    assert transitiond["allowed_storage_classes"] == agent_classes
+    assert transitiond["worker_threads"] >= agent["worker_count"]
+    assert ingress["socket_path"] == DEFAULT_RGW_SOCKET_PATH
+    assert agent["transition_socket"] == transitiond["socket_path"]

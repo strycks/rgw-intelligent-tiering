@@ -134,7 +134,7 @@ avoid nanosecond `int64` overflow).
 | `batch_max_bytes` | int | `1048576` | `>= max_identity_bytes` | Chunk target (`key + 52` per entry), one entry may exceed it |
 | `retry_base_ms` | int | `100` | `> 0` safe ms | Initial exponential retry backoff |
 | `retry_max_ms` | int | `5000` | `>= retry_base_ms` | Maximum exponential retry backoff |
-| `handoff_max_attempts` | int | `5` | `>= 1` | Max attempts handing a frozen batch to `flush_queue` |
+| `handoff_max_attempts` | int | `5` | `>= 1` | Max attempts handing a frozen batch to `flush_queue`; by default normally reached before the time limit ([slow storage](operations/runbook.md#lost-counts-on-slow-storage)) |
 | `handoff_max_elapsed_ms` | int | `10000` | `> 0` safe ms | Elapsed time limit for batch handoff retries |
 | `control_max_attempts` | int | `5` | `>= 1` | Max attempts reading/creating/renaming bucket control |
 | `control_max_elapsed_ms` | int | `10000` | `> 0` safe ms | Elapsed time limit for bucket control resolution |
