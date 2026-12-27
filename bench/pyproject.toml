@@ -26,6 +26,9 @@ rgw-tiering-bench = "rgw_tiering_bench.cli:main"
 where = ["."]
 include = ["rgw_tiering_bench*"]
 
+[tool.setuptools.package-data]
+rgw_tiering_bench = ["queries.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

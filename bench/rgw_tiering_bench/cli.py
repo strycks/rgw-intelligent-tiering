@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .config import EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, ConfigError, load_config
+from .export import ExportError, export_run
 from .pack import PackError, pack_run
 from .phases import Recorder
 
@@ -43,7 +44,13 @@ class _ArgParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def _run_mark(args: list[str], _out: TextIO, err: TextIO) -> int:
+def _run_mark(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
     parser = _ArgParser(err, "rgw-tiering-bench mark")
     parser.add_argument("--config", default="bench.json")
     parser.add_argument("--run", dest="run_id", default="")
@@ -64,6 +71,9 @@ def _run_mark(args: list[str], _out: TextIO, err: TextIO) -> int:
     except ConfigError as exc:
         err.write(f"config error: {exc}\n")
         return EXIT_USAGE
+    if stop_event is not None and stop_event.is_set():
+        err.write("mark error: interrupted\n")
+        return EXIT_RUNTIME
     try:
         rec = Recorder(Path(cfg.evidence_root) / ns.run_id)
         rec.mark(ns.name)
@@ -131,7 +141,34 @@ def _stop_signal_guard() -> Iterator[threading.Event]:
         signal.signal(signal.SIGTERM, prev_term)
 
 
+def _run_export(
+    args: list[str],
+    _out: TextIO,
+    err: TextIO,
+    *,
+    stop_event: threading.Event | None = None,
+) -> int:
+    parser = _ArgParser(err, "rgw-tiering-bench export")
+    parser.add_argument("--evidence", default="")
+    parser.add_argument("--out", default="")
+    try:
+        ns = parser.parse_args(args)
+    except ValueError as exc:
+        err.write(f"{exc}\n")
+        return EXIT_USAGE
+    if not ns.evidence:
+        err.write("--evidence <dir> is required\n")
+        return EXIT_USAGE
+    try:
+        export_run(ns.evidence, ns.out, stderr=err, stop_event=stop_event)
+    except ExportError as exc:
+        err.write(f"export error: {exc}\n")
+        return EXIT_RUNTIME
+    return EXIT_OK
+
+
 _HANDLERS: dict[str, Handler] = {
+    "export": _run_export,
     "mark": _run_mark,
     "pack": _run_pack,
 }
@@ -168,8 +205,17 @@ def run_cli(
     with _stop_signal_guard() as stop_event:
         if subcmd == "pack":
             return _run_pack(rest, out, err, stop_event=stop_event)
+        if subcmd == "export":
+            return _run_export(rest, out, err, stop_event=stop_event)
+        if subcmd == "mark":
+            return _run_mark(rest, out, err, stop_event=stop_event)
         return handler(rest, out, err)
 
 
 def main() -> None:
-    raise SystemExit(run_cli(sys.argv[1:]))
+    try:
+        code = run_cli(sys.argv[1:])
+    except KeyboardInterrupt:
+        sys.stderr.write("interrupted\n")
+        raise SystemExit(EXIT_RUNTIME) from None
+    raise SystemExit(code)
