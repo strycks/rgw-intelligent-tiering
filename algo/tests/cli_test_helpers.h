@@ -198,7 +198,7 @@ struct PipelineSetup {
   std::filesystem::path run_dir;
 };
 
-inline void init_pipeline(PipelineSetup& s, bool include_1mib = false) {
+inline void init_pipeline(PipelineSetup& s, bool include_1mib = false, bool use_go_trace = false) {
   const std::filesystem::path examples(TIERING_ALGO_EXAMPLE_DIR);
   s.tiny_config = examples / "synthetic" / "tiny.json";
   s.cost_path = s.root.path() / "cost.json";
@@ -207,10 +207,18 @@ inline void init_pipeline(PipelineSetup& s, bool include_1mib = false) {
   std::filesystem::copy_file(examples / "base_policy.json", s.policy_path);
 
   s.trace_dir = s.root.path() / "trace";
-  const auto gen_res =
-      run_sim({"gen", "--config", s.tiny_config.string(), "--out-dir", s.trace_dir.string()});
-  ASSERT_EQ(gen_res.exit_code, 0) << gen_res.stderr_text;
-  ASSERT_TRUE(gen_res.stdout_text.empty());
+  if (use_go_trace) {
+    const std::filesystem::path go_trace =
+        std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "go_tiny_trace";
+    std::filesystem::create_directories(s.trace_dir);
+    std::filesystem::copy_file(go_trace / "trace.csv.gz", s.trace_dir / "trace.csv.gz");
+    std::filesystem::copy_file(go_trace / "trace.meta.json", s.trace_dir / "trace.meta.json");
+  } else {
+    const auto gen_res =
+        run_sim({"gen", "--config", s.tiny_config.string(), "--out-dir", s.trace_dir.string()});
+    ASSERT_EQ(gen_res.exit_code, 0) << gen_res.stderr_text;
+    ASSERT_TRUE(gen_res.stdout_text.empty());
+  }
   s.trace_path = s.trace_dir / "trace.csv.gz";
 
   const std::string cats =

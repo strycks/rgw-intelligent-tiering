@@ -342,15 +342,12 @@ TEST(Report, GoldenRunsMatchGoReportPaybackProposalAndSummaryByteForByte) {
     ASSERT_TRUE(pb_json.has_value()) << run_name;
     EXPECT_EQ(pb_json.value_or(""), read_text(src / "payback.json")) << run_name;
 
-    // 3. Trace summary matches Go byte-for-byte using the same seed.
-    const auto gen_cfg = load_generator_config(src / "inputs" / "gen.json");
+    // 3. Trace summary matches Go byte-for-byte on the same trace file.
+    const auto trace_dir = src / "inputs";
+    const auto gen_cfg = load_generator_config(trace_dir / "gen.json");
     ASSERT_TRUE(gen_cfg.has_value()) << run_name;
-    const auto trace_dir = tmp.path() / "trace";
-    std::filesystem::create_directories(trace_dir);
-    const auto gen_loaded = gen_cfg.value_or(LoadedGeneratorConfig{});
-    ASSERT_TRUE(generate_trace(gen_loaded.config, gen_loaded.sha256, trace_dir).has_value())
-        << run_name;
-    const auto trace = load_trace(trace_dir / "trace.csv.gz", gen_loaded.config.n_objects);
+    const auto trace = load_trace(trace_dir / "trace.csv.gz",
+                                  gen_cfg.value_or(LoadedGeneratorConfig{}).config.n_objects);
     ASSERT_TRUE(trace.has_value()) << run_name << ": " << trace.error().message;
     const auto ds = build_dataset(trace.value_or(CountTrace{}), 4096);
     ASSERT_TRUE(ds.has_value()) << run_name;

@@ -430,7 +430,7 @@ TEST(Cli, FailsClosedOnUnwritableOutputsAndCorruptedInputs) {
 
 TEST(Cli, WritesOnlyInsideDesignatedOutputTarget) {
   PipelineSetup s;
-  init_pipeline(s);
+  init_pipeline(s, false, /*use_go_trace=*/true);
 
   struct TargetCase {
     std::string cmd;

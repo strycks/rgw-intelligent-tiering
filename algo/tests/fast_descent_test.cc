@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <numeric>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -18,17 +20,27 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fast.h"
-#include "tiering/algo/go_rand.h"
 
 namespace tiering::algo::fast {
 namespace {
+std::mt19937_64 make_rng(std::uint64_t seed, std::uint64_t stream) {
+  std::seed_seq seq{
+      static_cast<std::uint32_t>(seed),
+      static_cast<std::uint32_t>(seed >> 32),
+      static_cast<std::uint32_t>(stream),
+      static_cast<std::uint32_t>(stream >> 32),
+  };
+  return std::mt19937_64(seq);
+}
+
 Dataset random_dataset(std::uint64_t seed, std::uint64_t stream, int days) {
-  GoRand rng(seed, stream);
+  auto rng = make_rng(seed, stream);
+  std::uniform_int_distribution<std::uint32_t> count_dist(0, 5);
   Dataset data;
   for (int i = 0; i < 10; ++i) {
     Object obj{std::to_string(i), i, {}, 0, days, 1048576, {}};
     for (int day = 0; day < days; ++day) {
-      obj.accesses.push_back({day, static_cast<std::uint32_t>(rng.int_n(6))});
+      obj.accesses.push_back({day, count_dist(rng)});
     }
     data.objects.push_back(obj);
   }
@@ -47,14 +59,16 @@ TEST(Descent, RestartsImproveOrPreserveCostAndMatchOracle) {
     for (int rounds : {1, 5}) {
       auto result = coordinate_descent(tables, {restarts, rounds, 42}, base, {});
       ASSERT_TRUE(result);
-      GoRand rng(42, std::bit_cast<std::uint64_t>(.3));
+      auto rng = make_rng(42, std::bit_cast<std::uint64_t>(.3));
+      std::vector<std::size_t> perm(grid.size());
       auto k = base;
       std::vector<CandidateA> expected;
       for (int r = 0; r < restarts; ++r) {
         if (r) {
-          auto perm = rng.perm(grid.size());
+          std::iota(perm.begin(), perm.end(), std::size_t{0});
+          std::shuffle(perm.begin(), perm.end(), rng);
           for (std::size_t i = 0; i < k.size(); ++i) {
-            k[i] = static_cast<std::size_t>(perm[i]);
+            k[i] = perm[i];
           }
           std::sort(k.begin(), k.end(), std::greater<>());
         }

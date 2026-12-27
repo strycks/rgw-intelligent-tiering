@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <string>
 #include <utility>
@@ -288,9 +289,48 @@ TEST(CliRun, TraceOverrideReplacesExperimentTraceForSingleSteps) {
             "36a5187876dd766d37a6973fd89a4d32056ce94292259ae5ddfd83cb3aca6e9f");
 }
 
+TEST(CliRun, GeneratedTraceDigestMatchesGenLogAndManifest) {
+  TempDir dir("gen_digest");
+  const auto exp_path = std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "experiment.tiny.json";
+  const auto out = dir.path() / "run";
+  ASSERT_EQ(run_sim({"run", "--experiment", exp_path.string(), "--out-dir", out.string(),
+                     "--run-id", "NATIVE_GEN"})
+                .exit_code,
+            0);
+
+  const auto run_trace = out / "trace" / "trace.csv.gz";
+  const auto gz_sha = file_sha256(run_trace).value();
+  auto man = read_artifact<ManifestData>(out / "manifest.json", kSchemaManifestV4).value();
+  EXPECT_EQ(man.inputs.at("trace").sha256, gz_sha);
+  EXPECT_NE(read_bytes(out / "logs" / "gen.log").find(gz_sha), std::string::npos);
+
+  const auto gen_dir = dir.path() / "standalone";
+  ASSERT_EQ(
+      run_sim(
+          {"gen", "--config",
+           (std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) / "synthetic" / "tiny.json").string(),
+           "--out-dir", gen_dir.string()})
+          .exit_code,
+      0);
+  EXPECT_EQ(file_sha256(gen_dir / "trace.csv.gz").value(), gz_sha);
+}
+
 TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
   TempDir dir("tiny_e2e");
-  const auto exp_path = std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "experiment.tiny.json";
+  const auto orig_exp_path =
+      std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "experiment.tiny.json";
+  auto exp_doc = nlohmann::json::parse(read_bytes(orig_exp_path));
+  exp_doc.erase("generator_config");
+  const auto go_trace =
+      std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "go_tiny_trace" / "trace.csv.gz";
+  exp_doc["trace"] = go_trace.string();
+  exp_doc["cost"] =
+      (std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) / "cost.aws-us-east-1.json").string();
+  exp_doc["base_policy"] =
+      (std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) / "base_policy.json").string();
+  const auto exp_path = dir.path() / "experiment.tiny_fixed_trace.json";
+  write_bytes(exp_path, exp_doc.dump(2));
+
   const auto out = dir.path() / "run";
   const auto res = run_sim({"run", "--experiment", exp_path.string(), "--out-dir", out.string(),
                             "--run-id", "TINY_GOLDEN"});
@@ -348,14 +388,14 @@ TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
                                    1e-14);
   }
 
-  const auto trace_gz = out / "trace" / "trace.csv.gz";
+  const auto trace_gz =
+      std::filesystem::path(TIERING_ALGO_FIXTURE_DIR) / "go_tiny_trace" / "trace.csv.gz";
   EXPECT_EQ(bytes_sha256(test_util::gunzip_bytes(trace_gz)).value(),
             "81bad566b79e58cf003a53108ab28f5ec0520a46f24d55e97b43639176191d51");
   const auto gz_sha = file_sha256(trace_gz).value();
   auto man = read_artifact<ManifestData>(out / "manifest.json", kSchemaManifestV4).value();
   EXPECT_EQ(man.run_id, "TINY_GOLDEN");
   EXPECT_EQ(man.inputs.at("trace").sha256, gz_sha);
-  EXPECT_NE(read_bytes(out / "logs" / "gen.log").find(gz_sha), std::string::npos);
 
   const auto report_text = read_bytes(out / "report.md");
   EXPECT_NE(report_text.find("- **Compiler**: `"), std::string::npos);
@@ -364,17 +404,9 @@ TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
                 .find("size_bytes: " + std::to_string(report_text.size())),
             std::string::npos);
 
-  // Single steps produce byte-identical outputs to `run`.
+  // Single steps produce byte-identical outputs to `run` on the same trace file.
   const auto step_dir = dir.path() / "steps";
-  const auto tr_dir = step_dir / "trace";
-  ASSERT_EQ(
-      run_sim(
-          {"gen", "--config",
-           (std::filesystem::path(TIERING_ALGO_EXAMPLE_DIR) / "synthetic" / "tiny.json").string(),
-           "--out-dir", tr_dir.string()})
-          .exit_code,
-      0);
-  const auto tr_override = (tr_dir / "trace.csv.gz").string();
+  const auto tr_override = trace_gz.string();
   const auto opt_p = step_dir / "opt.json";
   const auto sw_p = step_dir / "sweep.json";
   const auto fu_p = step_dir / "full.json";

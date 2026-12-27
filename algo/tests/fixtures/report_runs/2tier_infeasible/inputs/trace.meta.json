@@ -1,0 +1,9 @@
+{
+  "schema": "rgw-tiering-algo/trace/v2",
+  "source": "synthetic",
+  "n_days": 10,
+  "n_objects": 4,
+  "trace_sha256": "d5022efa27ad6fbd73660f1e7f79cd158f162c14d6362a9d5047a85396dbb357",
+  "generator_config_sha256": "62facabc3879b450d7c20f49a4a04b7cd2f853b9968b09712f8f359a72f7f62a",
+  "seed": 11
+}

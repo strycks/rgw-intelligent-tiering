@@ -19,18 +19,20 @@
 #include <functional>
 #include <ios>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
-#include <sstream>
+#include <random>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "json_compare.h"
 #include "temp_dir.h"
 #include "tiering/algo/dist.h"
-#include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
 
@@ -214,84 +216,14 @@ class DelegatingFaultWriter final : public FileWriter {
   std::ofstream stream_;
 };
 
-TEST(Dist, MatchesGoGoldenVectorsBitForBit) {
-  const std::string path = std::string(TIERING_ALGO_FIXTURE_DIR) + "/go_dist_golden.txt";
-  std::ifstream in(path);
-  ASSERT_TRUE(in.is_open()) << path;
-
-  std::size_t records = 0;
-  std::string line;
-  while (std::getline(in, line)) {
-    if (line.empty() || line[0] == '#') {
-      continue;
-    }
-    std::istringstream ss(line);
-    char kind = 0;
-    std::uint64_t s1 = 0;
-    std::uint64_t s2 = 0;
-    ASSERT_TRUE(ss >> kind >> std::hex >> s1 >> s2) << line;
-    GoRand rng(s1, s2);
-
-    if (kind == 'P') {
-      std::uint64_t lam_b = 0;
-      std::size_t count = 0;
-      ASSERT_TRUE(ss >> std::hex >> lam_b >> std::dec >> count) << line;
-      const double lam = std::bit_cast<double>(lam_b);
-      for (std::size_t i = 0; i < count; ++i) {
-        std::int64_t expected = 0;
-        ASSERT_TRUE(ss >> expected) << line;
-        const auto got = sample_poisson(lam, rng);
-        ASSERT_TRUE(got.has_value()) << got.error().message;
-        EXPECT_EQ(*got, expected) << "Poisson mismatch at " << i << ": " << line;
-      }
-    } else if (kind == 'L') {
-      std::uint64_t mu_b = 0;
-      std::uint64_t sigma_b = 0;
-      std::size_t count = 0;
-      ASSERT_TRUE(ss >> std::hex >> mu_b >> sigma_b >> std::dec >> count) << line;
-      const double mu = std::bit_cast<double>(mu_b);
-      const double sigma = std::bit_cast<double>(sigma_b);
-      for (std::size_t i = 0; i < count; ++i) {
-        std::uint64_t expected_bits = 0;
-        ASSERT_TRUE(ss >> std::hex >> expected_bits) << line;
-        const double expected = std::bit_cast<double>(expected_bits);
-        const double got = sample_lognormal(mu, sigma, rng);
-        EXPECT_LE(std::fabs(got - expected), 1e-11 * std::fabs(expected))
-            << "Lognormal mismatch at " << i << ": " << line;
-      }
-    } else if (kind == 'A') {
-      std::uint64_t xm_b = 0;
-      std::uint64_t alpha_b = 0;
-      std::size_t count = 0;
-      ASSERT_TRUE(ss >> std::hex >> xm_b >> alpha_b >> std::dec >> count) << line;
-      const double xm = std::bit_cast<double>(xm_b);
-      const double alpha = std::bit_cast<double>(alpha_b);
-      for (std::size_t i = 0; i < count; ++i) {
-        std::uint64_t expected_bits = 0;
-        ASSERT_TRUE(ss >> std::hex >> expected_bits) << line;
-        const double expected = std::bit_cast<double>(expected_bits);
-        const double got = sample_pareto(xm, alpha, rng);
-        EXPECT_LE(std::fabs(got - expected), 1e-11 * std::fabs(expected))
-            << "Pareto mismatch at " << i << ": " << line;
-      }
-    } else if (kind == 'G') {
-      std::uint64_t mean_b = 0;
-      std::size_t count = 0;
-      ASSERT_TRUE(ss >> std::hex >> mean_b >> std::dec >> count) << line;
-      const double mean = std::bit_cast<double>(mean_b);
-      for (std::size_t i = 0; i < count; ++i) {
-        std::int64_t expected = 0;
-        ASSERT_TRUE(ss >> expected) << line;
-        const auto got = sample_geometric(mean, rng);
-        ASSERT_TRUE(got.has_value()) << got.error().message;
-        EXPECT_EQ(*got, expected) << "Geometric mismatch at " << i << ": " << line;
-      }
-    } else {
-      FAIL() << "unexpected kind: " << kind;
-    }
-    ++records;
-  }
-  EXPECT_GT(records, 0U);
+std::mt19937_64 make_test_rng(std::uint64_t seed, std::uint64_t stream) {
+  std::seed_seq seq{
+      static_cast<std::uint32_t>(seed),
+      static_cast<std::uint32_t>(seed >> 32),
+      static_cast<std::uint32_t>(stream),
+      static_cast<std::uint32_t>(stream >> 32),
+  };
+  return std::mt19937_64(seq);
 }
 
 TEST(Gen, IdenticalConfigProducesByteIdenticalOutputs) {
@@ -339,44 +271,181 @@ TEST(Gen, DifferentSeedChangesTrace) {
   EXPECT_NE(meta1->trace_sha256, meta2->trace_sha256);
 }
 
-TEST(Gen, AllSyntheticExamplesMatchGoUncompressedCsvSha256) {
-  const std::string sha_path =
-      std::string(TIERING_ALGO_FIXTURE_DIR) + "/go_synthetic_csv_sha256.txt";
-  std::ifstream in(sha_path);
-  ASSERT_TRUE(in.is_open()) << sha_path;
+TEST(Gen, ObjectIsIndependentOfObjectCount) {
+  const auto loaded = load_generator_config(example_path("tiny.json"));
+  ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
 
-  std::size_t checked = 0;
-  std::string line;
-  while (std::getline(in, line)) {
-    if (line.empty() || line[0] == '#') {
-      continue;
-    }
-    std::istringstream ss(line);
-    std::string filename;
-    std::string expected_csv_sha;
-    std::string go_gz_sha;
-    ASSERT_TRUE(ss >> filename >> expected_csv_sha >> go_gz_sha) << line;
-    SCOPED_TRACE(filename);
+  TempDir root("obj_indep");
 
-    const auto loaded = load_generator_config(example_path(filename));
-    ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+  // With identical seed and fixed per-object base rate (zipf_s = 0 and total scaled with
+  // n_objects), every object present in both runs must match in class and daily counts.
+  GeneratorConfig small = loaded->config;
+  small.zipf_s = 0.0;
+  small.n_objects = 10;
+  small.total_reads_per_day = 500.0;
+  GeneratorConfig large = small;
+  large.n_objects = 25;
+  large.total_reads_per_day = 1250.0;
 
-    TempDir dir("synth_" + filename);
-    const auto meta = generate_trace(loaded->config, loaded->sha256, dir.path());
-    ASSERT_TRUE(meta.has_value()) << meta.error().message;
-
-    const auto actual_csv_sha = gunzip_sha256(dir.path() / "trace.csv.gz");
-    ASSERT_TRUE(actual_csv_sha.has_value()) << actual_csv_sha.error().message;
-    EXPECT_EQ(*actual_csv_sha, expected_csv_sha);
-    ++checked;
+  ASSERT_TRUE(generate_trace(small, loaded->sha256, root.path() / "small").has_value());
+  ASSERT_TRUE(generate_trace(large, loaded->sha256, root.path() / "large").has_value());
+  const auto tr_small = load_trace(root.path() / "small" / "trace.csv.gz", 100);
+  const auto tr_large = load_trace(root.path() / "large" / "trace.csv.gz", 100);
+  ASSERT_TRUE(tr_small.has_value()) << tr_small.error().message;
+  ASSERT_TRUE(tr_large.has_value()) << tr_large.error().message;
+  ASSERT_EQ(tr_small->rows.size(), 10U);
+  ASSERT_EQ(tr_large->rows.size(), 25U);
+  for (std::size_t i = 0; i < tr_small->rows.size(); ++i) {
+    EXPECT_EQ(tr_large->rows[i].id, tr_small->rows[i].id);
+    EXPECT_EQ(tr_large->rows[i].label_class, tr_small->rows[i].label_class);
+    EXPECT_EQ(tr_large->rows[i].counts, tr_small->rows[i].counts);
   }
-  EXPECT_EQ(checked, 4U);
+
+  // Even when n_objects changes the Zipf normalization and therefore base_i, each object's class
+  // draw and periodic phase draw depend only on (seed, object index).
+  GeneratorConfig p_small;
+  p_small.schema = std::string(kSyntheticSchemaV3);
+  p_small.seed = 2026;
+  p_small.n_objects = 8;
+  p_small.n_days = 28;
+  p_small.zipf_s = 1.0;
+  p_small.total_reads_per_day = 4000.0;
+  p_small.class_weights = {{"periodic", 1.0}};
+  p_small.periodic = PeriodicConfig{.periods = {7}, .peak_mult = 5.0, .off_mult = 0.0};
+  p_small.burst = BurstConfig{.p_burst = 0.0, .burst_len_mean = 1.0, .burst_mult = 1.0};
+  GeneratorConfig p_large = p_small;
+  p_large.n_objects = 40;
+  ASSERT_TRUE(generate_trace(p_small, loaded->sha256, root.path() / "p_small").has_value());
+  ASSERT_TRUE(generate_trace(p_large, loaded->sha256, root.path() / "p_large").has_value());
+  const auto tr_ps = load_trace(root.path() / "p_small" / "trace.csv.gz", 100);
+  const auto tr_pl = load_trace(root.path() / "p_large" / "trace.csv.gz", 100);
+  ASSERT_TRUE(tr_ps.has_value()) << tr_ps.error().message;
+  ASSERT_TRUE(tr_pl.has_value()) << tr_pl.error().message;
+  const auto first_read_day = [](const TraceRow& row) -> std::int64_t {
+    for (std::size_t d = 0; d < row.counts.size(); ++d) {
+      const bool active = (d == 0) ? (row.counts[d] > 1U) : (row.counts[d] > 0U);
+      if (active) {
+        return static_cast<std::int64_t>(d);
+      }
+    }
+    return -1;
+  };
+  std::size_t compared_phases = 0;
+  for (std::size_t i = 0; i < tr_ps->rows.size(); ++i) {
+    EXPECT_EQ(tr_pl->rows[i].label_class, tr_ps->rows[i].label_class);
+    const std::int64_t ds = first_read_day(tr_ps->rows[i]);
+    const std::int64_t dl = first_read_day(tr_pl->rows[i]);
+    if (ds >= 0 && dl >= 0) {
+      EXPECT_EQ(dl % 7, ds % 7) << "obj " << i;
+      ++compared_phases;
+    }
+  }
+  EXPECT_GT(compared_phases, 0U);
 }
 
-TEST(Gen, PoissonMeanAndVarianceMatchLambda) {
+TEST(Gen, TinyTraceCsvHashDetectsStdlibChanges) {
+  // Change detector only for this C++ standard library (libstdc++ with std::mt19937_64);
+  // it is not expected to match Go or a different standard library implementation.
+  const auto loaded = load_generator_config(example_path("tiny.json"));
+  ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+
+  TempDir dir("tiny_hash");
+  const auto meta = generate_trace(loaded->config, loaded->sha256, dir.path());
+  ASSERT_TRUE(meta.has_value()) << meta.error().message;
+
+  const auto csv_sha = gunzip_sha256(dir.path() / "trace.csv.gz");
+  ASSERT_TRUE(csv_sha.has_value()) << csv_sha.error().message;
+  EXPECT_EQ(*csv_sha, "00933a5c28bf89e6da6b1f1fbee81601acfef56da9eb50bf78f8738584887f48");
+}
+
+TEST(Gen, DiscreteClassWeightsMatchTargetProportions) {
+  GeneratorConfig cfg;
+  cfg.schema = std::string(kSyntheticSchemaV3);
+  cfg.seed = 9001;
+  cfg.n_objects = 20000;
+  cfg.n_days = 1;
+  cfg.zipf_s = 0.0;
+  cfg.total_reads_per_day = 0.0;
+  cfg.class_weights = {{"decay", 0.1}, {"periodic", 0.2}, {"steady", 0.3}, {"write_once", 0.4}};
+  cfg.decay = DecayConfig{.tau_days = TauDistribution{.lognormal = {.mu = 1.0, .sigma = 0.0}}};
+  cfg.write_once =
+      WriteOnceConfig{.tau_days = TauDistribution{.lognormal = {.mu = 1.0, .sigma = 0.0}}};
+  cfg.periodic = PeriodicConfig{.periods = {7}, .peak_mult = 1.0, .off_mult = 1.0};
+  cfg.burst = BurstConfig{.p_burst = 0.0, .burst_len_mean = 1.0, .burst_mult = 1.0};
+
+  TempDir dir("class_weights");
+  ASSERT_TRUE(generate_trace(cfg, std::string(64, 'a'), dir.path()).has_value());
+  const auto tr = load_trace(dir.path() / "trace.csv.gz", 25000);
+  ASSERT_TRUE(tr.has_value()) << tr.error().message;
+
+  std::map<std::string, std::int64_t> counts;
+  for (const auto& row : tr->rows) {
+    ++counts[row.label_class];
+  }
+  const double n = static_cast<double>(cfg.n_objects);
+  for (const auto& [name, prob] : cfg.class_weights) {
+    const double expected = n * prob;
+    // 5 standard errors for Binomial(n, p) gives false-failure probability < 1e-6.
+    const double tol = 5.0 * std::sqrt(n * prob * (1.0 - prob));
+    EXPECT_LE(std::fabs(static_cast<double>(counts[name]) - expected), tol) << name;
+  }
+  // Check overflow-prone weights: compare complete traces against equivalent plain weights.
+  {
+    GeneratorConfig ov;
+    ov.schema = std::string(kSyntheticSchemaV3);
+    ov.seed = 42;
+    ov.n_objects = 200;
+    ov.n_days = 5;
+    ov.zipf_s = 0.0;
+    ov.total_reads_per_day = 200.0;
+    ov.class_weights = {{"decay", 1e308}, {"steady", 1e308}, {"write_once", 0.0}};
+    ov.decay = DecayConfig{.tau_days = TauDistribution{.lognormal = {.mu = 1.0, .sigma = 0.5}}};
+    ov.burst = BurstConfig{.p_burst = 0.0, .burst_len_mean = 1.0, .burst_mult = 1.0};
+    GeneratorConfig plain = ov;
+    plain.class_weights = {{"decay", 1.0}, {"steady", 1.0}};
+    TempDir ov_dir("weights_overflow");
+    ASSERT_TRUE(generate_trace(ov, std::string(64, 'a'), ov_dir.path() / "ov").has_value());
+    ASSERT_TRUE(generate_trace(plain, std::string(64, 'a'), ov_dir.path() / "plain").has_value());
+    EXPECT_EQ(test_util::gunzip_bytes(ov_dir.path() / "ov" / "trace.csv.gz"),
+              test_util::gunzip_bytes(ov_dir.path() / "plain" / "trace.csv.gz"));
+    const auto ov_tr = load_trace(ov_dir.path() / "ov" / "trace.csv.gz", 500);
+    ASSERT_TRUE(ov_tr.has_value()) << ov_tr.error().message;
+    bool saw_decay = false;
+    bool saw_steady = false;
+    for (const auto& row : ov_tr->rows) {
+      saw_decay = saw_decay || row.label_class == "decay";
+      saw_steady = saw_steady || row.label_class == "steady";
+    }
+    EXPECT_TRUE(saw_decay);
+    EXPECT_TRUE(saw_steady);
+  }
+  {
+    GeneratorConfig zero_p;
+    zero_p.schema = std::string(kSyntheticSchemaV3);
+    zero_p.seed = 42;
+    zero_p.n_objects = 200;
+    zero_p.n_days = 5;
+    zero_p.zipf_s = 0.0;
+    zero_p.total_reads_per_day = 200.0;
+    zero_p.class_weights = {{"periodic", 0.0}, {"steady", 1.0}};
+    zero_p.burst = BurstConfig{.p_burst = 0.0, .burst_len_mean = 1.0, .burst_mult = 1.0};
+    GeneratorConfig plain = zero_p;
+    plain.class_weights = {{"steady", 1.0}};
+    TempDir zp_dir("weights_zero_periodic");
+    ASSERT_TRUE(generate_trace(zero_p, std::string(64, 'a'), zp_dir.path() / "zp").has_value());
+    ASSERT_TRUE(generate_trace(plain, std::string(64, 'a'), zp_dir.path() / "plain").has_value());
+    EXPECT_EQ(test_util::gunzip_bytes(zp_dir.path() / "zp" / "trace.csv.gz"),
+              test_util::gunzip_bytes(zp_dir.path() / "plain" / "trace.csv.gz"));
+  }
+}
+
+TEST(Gen, DistributionsMatchTheoreticalMeanAndVariance) {
   constexpr int kSamples = 200000;
+  constexpr double kN = static_cast<double>(kSamples);
+
+  // Poisson(lam): var = lam, mu4 - var^2 = lam + 2 * lam^2. 5 SE bound (p < 1e-6).
   for (const double lam : {0.5, 5.0, 50.0, 500.0}) {
-    GoRand rng(42, static_cast<std::uint64_t>(lam * 10.0));
+    auto rng = make_test_rng(42, static_cast<std::uint64_t>(lam * 10.0));
     double sum = 0.0;
     double sum_sq = 0.0;
     for (int i = 0; i < kSamples; ++i) {
@@ -386,11 +455,86 @@ TEST(Gen, PoissonMeanAndVarianceMatchLambda) {
       sum += x;
       sum_sq += x * x;
     }
-    const double mean = sum / kSamples;
-    const double var = (sum_sq - kSamples * mean * mean) / (kSamples - 1);
-    EXPECT_LE(std::fabs(mean - lam) / lam, 0.02) << "lambda=" << lam;
-    EXPECT_LE(std::fabs(var - lam) / lam, 0.02) << "lambda=" << lam;
+    const double mean = sum / kN;
+    const double var = (sum_sq - kN * mean * mean) / (kN - 1.0);
+    EXPECT_LE(std::fabs(mean - lam), 5.0 * std::sqrt(lam / kN)) << "poisson mean lam=" << lam;
+    EXPECT_LE(std::fabs(var - lam), 5.0 * std::sqrt((lam + 2.0 * lam * lam) / kN))
+        << "poisson var lam=" << lam;
   }
+
+  // Geometric(mean=m, support {1,2,...}): p = 1/m, q = 1-p, var = q/p^2,
+  // mu4 - var^2 = var^2 * (8 + p^2 / q). 5 SE bound.
+  for (const double gm : {1.5, 3.0, 10.0}) {
+    auto rng = make_test_rng(43, static_cast<std::uint64_t>(gm * 10.0));
+    double sum = 0.0;
+    double sum_sq = 0.0;
+    for (int i = 0; i < kSamples; ++i) {
+      const auto sample = sample_geometric(gm, rng);
+      ASSERT_TRUE(sample.has_value()) << sample.error().message;
+      const auto x = static_cast<double>(*sample);
+      sum += x;
+      sum_sq += x * x;
+    }
+    const double p = 1.0 / gm;
+    const double q = 1.0 - p;
+    const double want_var = q / (p * p);
+    const double mu4_minus_v2 = want_var * want_var * (8.0 + (p * p) / q);
+    const double mean = sum / kN;
+    const double var = (sum_sq - kN * mean * mean) / (kN - 1.0);
+    EXPECT_LE(std::fabs(mean - gm), 5.0 * std::sqrt(want_var / kN)) << "geom mean=" << gm;
+    EXPECT_LE(std::fabs(var - want_var), 5.0 * std::sqrt(mu4_minus_v2 / kN)) << "geom var=" << gm;
+  }
+
+  // Lognormal(mu, sigma): raw moments E[X^k] = exp(k*mu + k^2*sigma^2/2). 5 SE bound.
+  for (const auto& [mu, sigma] : std::vector<std::pair<double, double>>{{0.5, 0.3}, {-0.5, 0.5}}) {
+    auto rng = make_test_rng(44, std::bit_cast<std::uint64_t>(mu));
+    double sum = 0.0;
+    double sum_sq = 0.0;
+    for (int i = 0; i < kSamples; ++i) {
+      const double x = sample_lognormal(mu, sigma, rng);
+      sum += x;
+      sum_sq += x * x;
+    }
+    const double m1 = std::exp(mu + 0.5 * sigma * sigma);
+    const double m2 = std::exp(2.0 * mu + 2.0 * sigma * sigma);
+    const double m3 = std::exp(3.0 * mu + 4.5 * sigma * sigma);
+    const double m4 = std::exp(4.0 * mu + 8.0 * sigma * sigma);
+    const double want_var = m2 - m1 * m1;
+    const double mu4 = m4 - 4.0 * m1 * m3 + 6.0 * m1 * m1 * m2 - 3.0 * m1 * m1 * m1 * m1;
+    const double mean = sum / kN;
+    const double var = (sum_sq - kN * mean * mean) / (kN - 1.0);
+    EXPECT_LE(std::fabs(mean - m1), 5.0 * std::sqrt(want_var / kN)) << "lognormal mean";
+    EXPECT_LE(std::fabs(var - want_var), 5.0 * std::sqrt((mu4 - want_var * want_var) / kN))
+        << "lognormal var";
+  }
+
+  // Pareto(xm, alpha) with lighter tails (alpha >= 10) reduces outlier risk on the 5-SE variance
+  // check under another standard library; it does not eliminate it.
+  for (const auto& [xm, alpha] : std::vector<std::pair<double, double>>{{2.0, 10.0}, {1.0, 12.0}}) {
+    auto rng = make_test_rng(45, std::bit_cast<std::uint64_t>(alpha));
+    double sum = 0.0;
+    double sum_sq = 0.0;
+    for (int i = 0; i < kSamples; ++i) {
+      const double x = sample_pareto(xm, alpha, rng);
+      sum += x;
+      sum_sq += x * x;
+    }
+    const double m1 = alpha * xm / (alpha - 1.0);
+    const double m2 = alpha * xm * xm / (alpha - 2.0);
+    const double m3 = alpha * std::pow(xm, 3.0) / (alpha - 3.0);
+    const double m4 = alpha * std::pow(xm, 4.0) / (alpha - 4.0);
+    const double want_var = m2 - m1 * m1;
+    const double mu4 = m4 - 4.0 * m1 * m3 + 6.0 * m1 * m1 * m2 - 3.0 * m1 * m1 * m1 * m1;
+    const double mean = sum / kN;
+    const double var = (sum_sq - kN * mean * mean) / (kN - 1.0);
+    EXPECT_LE(std::fabs(mean - m1), 5.0 * std::sqrt(want_var / kN)) << "pareto mean";
+    EXPECT_LE(std::fabs(var - want_var), 5.0 * std::sqrt((mu4 - want_var * want_var) / kN))
+        << "pareto var";
+  }
+
+  // Lognormal with sigma == 0 returns exact exp(mu).
+  auto rng0 = make_test_rng(46, 0);
+  EXPECT_EQ(sample_lognormal(1.25, 0.0, rng0), std::exp(1.25));
 }
 
 TEST(Gen, ZipfPopularitySlopeMatchesMinusOne) {
@@ -519,23 +663,27 @@ TEST(Gen, BurstMultipliesMeanReads) {
 }
 
 TEST(Gen, GeneratedTracePassesReaderInvariants) {
-  const auto loaded = load_generator_config(example_path("tiny.json"));
-  ASSERT_TRUE(loaded.has_value());
+  for (const std::string name :
+       {"tiny.json", "archive-heavy.json", "mixed.json", "periodic-heavy.json"}) {
+    SCOPED_TRACE(name);
+    const auto loaded = load_generator_config(example_path(name));
+    ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
 
-  TempDir dir("reader_invariants");
-  ASSERT_TRUE(generate_trace(loaded->config, loaded->sha256, dir.path()).has_value());
+    TempDir dir("reader_invariants_" + name);
+    ASSERT_TRUE(generate_trace(loaded->config, loaded->sha256, dir.path()).has_value());
 
-  const auto tr = load_trace(dir.path() / "trace.csv.gz", 100);
-  ASSERT_TRUE(tr.has_value()) << tr.error().message;
-  ASSERT_EQ(static_cast<std::int64_t>(tr->rows.size()), loaded->config.n_objects);
-  for (std::size_t i = 0; i < tr->rows.size(); ++i) {
-    EXPECT_GE(tr->rows[i].counts[0], 1U);
-    if (i > 0) {
-      EXPECT_LT(tr->rows[i - 1].id, tr->rows[i].id);
+    const auto tr = load_trace(dir.path() / "trace.csv.gz", loaded->config.n_objects);
+    ASSERT_TRUE(tr.has_value()) << tr.error().message;
+    ASSERT_EQ(static_cast<std::int64_t>(tr->rows.size()), loaded->config.n_objects);
+    for (std::size_t i = 0; i < tr->rows.size(); ++i) {
+      EXPECT_GE(tr->rows[i].counts[0], 1U);
+      if (i > 0) {
+        EXPECT_LT(tr->rows[i - 1].id, tr->rows[i].id);
+      }
+      const auto it = loaded->config.class_weights.find(tr->rows[i].label_class);
+      ASSERT_NE(it, loaded->config.class_weights.end());
+      EXPECT_GT(it->second, 0.0);
     }
-    const auto it = loaded->config.class_weights.find(tr->rows[i].label_class);
-    ASSERT_NE(it, loaded->config.class_weights.end());
-    EXPECT_GT(it->second, 0.0);
   }
 }
 
@@ -699,10 +847,21 @@ TEST(Gen, ValidatesConfigAndReportsWriteFaults) {
 }
 
 TEST(Dist, RejectsOutOfRangeSamplesWithoutOverflow) {
-  GoRand rng(123, 456);
+  auto rng = make_test_rng(123, 456);
+  EXPECT_EQ(sample_poisson(0.0, rng).value(), 0);
+  EXPECT_EQ(sample_poisson(-1.0, rng).value(), 0);
+  EXPECT_FALSE(sample_poisson(std::numeric_limits<double>::quiet_NaN(), rng).has_value());
+  EXPECT_FALSE(sample_poisson(std::numeric_limits<double>::infinity(), rng).has_value());
+  EXPECT_FALSE(sample_poisson(4294967296.0, rng).has_value());
+
   const auto poisson_res = sample_poisson(1e30, rng);
   ASSERT_FALSE(poisson_res.has_value());
   EXPECT_EQ(poisson_res.error().kind, ErrorKind::kInvalid);
+
+  EXPECT_EQ(sample_geometric(0.5, rng).value(), 1);
+  EXPECT_EQ(sample_geometric(1.0, rng).value(), 1);
+  EXPECT_FALSE(sample_geometric(std::numeric_limits<double>::quiet_NaN(), rng).has_value());
+  EXPECT_FALSE(sample_geometric(std::numeric_limits<double>::infinity(), rng).has_value());
 
   const auto geo_res = sample_geometric(1e20, rng);
   ASSERT_FALSE(geo_res.has_value());

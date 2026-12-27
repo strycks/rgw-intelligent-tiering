@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <numeric>
+#include <random>
 #include <set>
 #include <span>
 #include <tuple>
@@ -17,7 +18,6 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/config.h"
 #include "tiering/algo/fast.h"
-#include "tiering/algo/go_rand.h"
 #include "tiering/error.h"
 
 namespace tiering::algo::fast {
@@ -136,16 +136,25 @@ Result<DescentResult> coordinate_descent(const AlphaTables& tables, CDConfig con
       std::adjacent_find(base.begin(), base.end(), std::less<>()) != base.end()) {
     return fail(ErrorKind::kInvalid, "invalid base threshold indices");
   }
-  GoRand rng(config.seed, std::bit_cast<std::uint64_t>(tables.alpha));
+  const auto alpha_bits = std::bit_cast<std::uint64_t>(tables.alpha);
+  std::seed_seq seq{
+      static_cast<std::uint32_t>(config.seed),
+      static_cast<std::uint32_t>(config.seed >> 32),
+      static_cast<std::uint32_t>(alpha_bits),
+      static_cast<std::uint32_t>(alpha_bits >> 32),
+  };
+  std::mt19937_64 rng(seq);
+  std::vector<std::size_t> perm(g);
   DescentResult result;
   auto& stats = result.stats;
   std::set<std::vector<std::size_t>> seen;
   std::vector<std::size_t> k(base.begin(), base.end());
   for (std::int64_t r = 0; r < config.restarts; ++r) {
     if (r) {
-      auto perm = rng.perm(static_cast<std::int64_t>(g));
+      std::iota(perm.begin(), perm.end(), std::size_t{0});
+      std::shuffle(perm.begin(), perm.end(), rng);
       for (std::size_t i = 0; i < count; ++i) {
-        k[i] = static_cast<std::size_t>(perm[i]);
+        k[i] = perm[i];
       }
       std::sort(k.begin(), k.end(), std::greater<>());
     }

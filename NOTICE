@@ -49,16 +49,3 @@ Use of this source code is governed by a BSD-style license:
   THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
   (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-algo/src/go_rand.cc
--------------------
-
-Adapted from Go's standard library (go1.26.6, linux/amd64):
-  - src/math/rand/v2/pcg.go
-  - src/math/rand/v2/rand.go
-  - src/math/rand/v2/normal.go
-  - src/math/bits/bits.go (Mul64 and Add64)
-Copyright 2009 The Go Authors. All rights reserved.
-Copyright 2017 The Go Authors. All rights reserved.
-Copyright 2023 The Go Authors. All rights reserved.
-Licensed under Go's BSD-3-Clause license (see notice above).

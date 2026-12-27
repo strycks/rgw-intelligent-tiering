@@ -9,10 +9,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <future>
 #include <latch>
+#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tiering/algo/aggregate.h"
@@ -21,7 +25,6 @@
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fast.h"
 #include "tiering/algo/fullsim.h"
-#include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
 #include "tiering/policy.h"
@@ -49,30 +52,54 @@ TEST(Sweep, RejectsUnorderedOrRepeatedThresholds) {
   }
 }
 
+std::map<int, Dataset> load_sparse_sweep_inputs() {
+  std::ifstream in(TIERING_ALGO_FIXTURE_DIR "/sweep_sparse_inputs.txt");
+  EXPECT_TRUE(in.is_open());
+  std::map<int, Dataset> datasets;
+  int current_tiers = 0;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    std::istringstream ss(line);
+    if (line[0] == 'T') {
+      char tag = 0;
+      EXPECT_TRUE(ss >> tag >> current_tiers);
+      datasets[current_tiers];
+      continue;
+    }
+    std::string id;
+    EXPECT_TRUE(ss >> id);
+    Object obj{id, std::stoi(id), {}, 0, 20, 4096, {}};
+    std::string pair;
+    while (ss >> pair) {
+      const auto colon = pair.find(':');
+      EXPECT_NE(colon, std::string::npos);
+      obj.accesses.push_back({std::stoll(pair.substr(0, colon)),
+                              static_cast<std::uint32_t>(std::stoul(pair.substr(colon + 1)))});
+    }
+    datasets[current_tiers].objects.push_back(std::move(obj));
+  }
+  return datasets;
+}
+
 TEST(Sweep, IgnoresBaseMinimumForEveryTierCount) {
   auto model = load_cost_model(TIERING_ALGO_FIXTURE_DIR "/fast_cost.json").value();
   auto exp = experiment();
-  // SHA-256 of the Go sweep JSON for two, three and four tiers respectively.
+  const auto datasets = load_sparse_sweep_inputs();
+  // SHA-256 of the Go sweep JSON for the frozen two- and three-tier datasets. Four tiers uses
+  // randomized coordinate-descent restarts, so it is checked by invariants below.
   const std::array golden{"ab2a0d071a1e0144fda27a2841acffadf61f9421c25332c2428bc7c5de466d1d",
-                          "4737348a6ec51bf10c78afa47e63898deeb01e4d08b3892865a5771cbb302db8",
-                          "a7cc54c3fd5a37d76f9514e9574e639986c6755090942f9f0d32990b1aab9cc1"};
+                          "4737348a6ec51bf10c78afa47e63898deeb01e4d08b3892865a5771cbb302db8"};
   for (int n : {2, 3, 4}) {
-    GoRand rng(static_cast<std::uint64_t>(n), 4242);
     Policy policy;
     policy.ewma_alpha = .3;
     for (int i = 0; i < n; ++i) {
       policy.tiers.push_back({"T" + std::to_string(i), {}, .5 * (n - 1 - i)});
     }
-    Dataset data;
-    for (int i = 0; i < 25; ++i) {
-      Object obj{std::to_string(i), i, {}, 0, 20, 4096, {}};
-      for (int day = 0; day < 20; ++day) {
-        if (day == 0 || rng.float64() < .4) {
-          obj.accesses.push_back({day, static_cast<std::uint32_t>(1 + rng.int_n(5))});
-        }
-      }
-      data.objects.push_back(obj);
-    }
+    const Dataset& data = datasets.at(n);
+    ASSERT_EQ(data.objects.size(), 25U);
     auto grid = build_theta_grid(exp.theta_grid, policy).value();
     std::string reference;
     for (int minimum : {0, 4096, 8192}) {
@@ -108,7 +135,18 @@ TEST(Sweep, IgnoresBaseMinimumForEveryTierCount) {
       }
       auto bytes = encode_artifact(*result).value();
       if (!minimum) {
-        EXPECT_EQ(bytes_sha256(bytes).value(), golden[static_cast<std::size_t>(n - 2)]);
+        if (n <= 3) {
+          EXPECT_EQ(bytes_sha256(bytes).value(), golden[static_cast<std::size_t>(n - 2)])
+              << "tiers=" << n;
+        } else {
+          auto exp_two = exp;
+          exp_two.workers = 2;
+          auto two_workers = sweep(data, model, policy, 0, {0, 2, 11, 20}, grid, exp_two);
+          ASSERT_TRUE(two_workers) << two_workers.error().message;
+          two_workers->schema = kSchemaSweepV3;
+          two_workers->category = {"test", 4096};
+          EXPECT_EQ(encode_artifact(*two_workers).value(), bytes);
+        }
         reference = bytes;
       }
       EXPECT_EQ(bytes, reference);

@@ -20,7 +20,7 @@ add_library(tiering_algo STATIC src/aggregate.cc src/artifact_io.cc src/artifact
                               src/fast.cc src/fast_descent.cc src/fast_exact.cc
                               src/fast_grid.cc src/fast_sweep.cc src/fast_tables.cc
                               src/fullsim.cc src/fullsim_job.cc src/fullsim_results.cc
-                              src/gen.cc src/go_rand.cc src/object_prices.cc src/recency.cc
+                              src/gen.cc src/object_prices.cc src/recency.cc
                               src/report_manifest.cc src/report_markdown.cc src/report_small.cc
                               src/report_validate.cc src/trace.cc src/viterbi.cc)
 add_dependencies(tiering_algo tiering_algo_build_info)
@@ -43,7 +43,7 @@ tiering_test(algo_test
                      tests/fullsim_results_test.cc
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
                      tests/cli_run_test.cc tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
-                     tests/go_rand_test.cc tests/manifest_test.cc tests/recency_test.cc
+                     tests/manifest_test.cc tests/recency_test.cc
                      tests/report_small_test.cc tests/report_test.cc tests/test_oracle.cc
                      tests/test_oracle_test.cc tests/trace_test.cc tests/viterbi_test.cc
              LIBS tiering_algo)
@@ -53,10 +53,3 @@ target_compile_definitions(algo_test PRIVATE
                            TIERING_ALGO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                            TIERING_ALGO_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
                            TIERING_SIM_BIN="$<TARGET_FILE:rgw-tiering-sim>")
-
-option(TIERING_SWEEP_GOLDENS "Run example sweeps and full simulations against Go (release)" OFF)
-if(TIERING_SWEEP_GOLDENS)
-  add_test(NAME SweepGoldens COMMAND algo_test --gtest_also_run_disabled_tests
-                                               --gtest_filter=SweepExamples.*)
-  set_tests_properties(SweepGoldens PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE)
-endif()

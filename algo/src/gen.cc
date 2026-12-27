@@ -4,6 +4,7 @@
 #include <zconf.h>
 #include <zlib.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cmath>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,7 +27,6 @@
 
 #include "artifact_codec.h"
 #include "tiering/algo/dist.h"
-#include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
 #include "tiering/file_io.h"
@@ -247,24 +248,6 @@ class GzipStream {
   bool init_ = false;
   std::array<char, kDeflateChunkBytes> out_buf_{};
 };
-
-struct WeightedItem {
-  std::string name;
-  double weight;
-};
-
-const std::string& pick_weighted(const std::vector<WeightedItem>& items, double total,
-                                 GoRand& rng) noexcept {
-  const double r = rng.float64() * total;
-  double running = 0.0;
-  for (const auto& item : items) {
-    running += item.weight;
-    if (r <= running) {
-      return item.name;
-    }
-  }
-  return items.back().name;
-}
 
 std::string format_object_id(std::int64_t index) {
   std::array<char, 32> buf{};
@@ -510,14 +493,28 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
     norm_const += 1.0 / std::pow(static_cast<double>(i), cfg.zipf_s);
   }
 
-  // std::map keeps class names sorted lexicographically, matching Go's sort.Slice.
-  std::vector<WeightedItem> class_items;
-  class_items.reserve(cfg.class_weights.size());
-  double total_class_weight = 0.0;
+  // Omit zero-weight classes so discrete_distribution can never select one (for example on an
+  // exact 0.0 draw). Rescale positive weights by the largest one so the sum cannot overflow for
+  // weights near DBL_MAX, then drop any weight that underflows to 0.0 after rescaling.
+  double max_weight = 0.0;
   for (const auto& [name, weight] : cfg.class_weights) {
-    class_items.push_back(WeightedItem{.name = name, .weight = weight});
-    total_class_weight += weight;
+    if (weight > 0.0) {
+      max_weight = std::max(max_weight, weight);
+    }
   }
+  std::vector<std::string> class_names;
+  std::vector<double> class_weights;
+  class_names.reserve(cfg.class_weights.size());
+  class_weights.reserve(cfg.class_weights.size());
+  for (const auto& [name, weight] : cfg.class_weights) {
+    const double scaled = weight / max_weight;
+    if (scaled > 0.0) {
+      class_names.push_back(name);
+      class_weights.push_back(scaled);
+    }
+  }
+  std::discrete_distribution<std::size_t> class_dist(class_weights.begin(), class_weights.end());
+  std::uniform_real_distribution<double> unit_dist(0.0, 1.0);
 
   const auto gz_path = out_dir / "trace.csv.gz";
   const std::string gz_name = gz_path.filename().string();
@@ -548,12 +545,23 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
     return std::unexpected(res.error());
   }
 
+  // Generation stays single-threaded because libstdc++'s std::poisson_distribution calls lgamma,
+  // which writes the global signgam. Each object gets its own generator seeded from (seed, index)
+  // so its draws do not depend on the other objects.
   for (std::int64_t i = 0; i < cfg.n_objects; ++i) {
     const std::string obj_id = format_object_id(i);
-    GoRand rng(static_cast<std::uint64_t>(cfg.seed), static_cast<std::uint64_t>(i));
+    const auto seed_u = static_cast<std::uint64_t>(cfg.seed);
+    const auto idx_u = static_cast<std::uint64_t>(i);
+    std::seed_seq seq{
+        static_cast<std::uint32_t>(seed_u),
+        static_cast<std::uint32_t>(seed_u >> 32),
+        static_cast<std::uint32_t>(idx_u),
+        static_cast<std::uint32_t>(idx_u >> 32),
+    };
+    std::mt19937_64 rng(seq);
     const double p_i = (1.0 / std::pow(static_cast<double>(i + 1), cfg.zipf_s)) / norm_const;
     const double base_i = cfg.total_reads_per_day * p_i;
-    const std::string& class_name = pick_weighted(class_items, total_class_weight, rng);
+    const std::string& class_name = class_names[class_dist(rng)];
 
     double tau = 0.0;
     if (class_name == "decay" && cfg.decay.has_value()) {
@@ -570,10 +578,10 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
     double off_mult = 1.0;
     if (class_name == "periodic" && cfg.periodic.has_value()) {
       const auto& pcfg = *cfg.periodic;
-      const auto p_idx =
-          static_cast<std::size_t>(rng.int_n(static_cast<std::int64_t>(pcfg.periods.size())));
-      period = pcfg.periods[p_idx];
-      phase = rng.int64_n(period);
+      std::uniform_int_distribution<std::size_t> period_dist(0, pcfg.periods.size() - 1);
+      period = pcfg.periods[period_dist(rng)];
+      std::uniform_int_distribution<std::int64_t> phase_dist(0, period - 1);
+      phase = phase_dist(rng);
       peak_mult = pcfg.peak_mult;
       off_mult = pcfg.off_mult;
     }
@@ -586,7 +594,7 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
     std::int64_t burst_remaining = 0;
     for (std::int64_t d = 0; d < cfg.n_days; ++d) {
       if (burst_remaining <= 0) {
-        if (cfg.burst.p_burst > 0.0 && rng.float64() < cfg.burst.p_burst) {
+        if (cfg.burst.p_burst > 0.0 && unit_dist(rng) < cfg.burst.p_burst) {
           auto burst_res = sample_geometric(cfg.burst.burst_len_mean, rng);
           if (!burst_res) {
             close_preserving_error(gz_writer);
