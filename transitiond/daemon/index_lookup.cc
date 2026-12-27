@@ -49,7 +49,7 @@ std::vector<std::string> IndexKeys::all() const {
 }
 
 IndexKeys build_index_keys(std::string_view index_name, std::string_view instance) {
-  // Key encoding mirrors internal cls_rgw encoding (cls_rgw.cc).
+  // Key encoding follows Ceph v21.2.2 src/cls/rgw/cls_rgw.cc:374-385.
   // This is internal Ceph encoding and not an external contract.
   IndexKeys keys;
   if (!instance.empty()) {

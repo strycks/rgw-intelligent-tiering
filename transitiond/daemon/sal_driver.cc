@@ -47,7 +47,7 @@ struct SalRuntime {
 SalContext::SalContext() = default;
 SalContext::~SalContext() { shutdown_sal(this); }
 
-// Adapted from zonegroup_lc_check() in Ceph's src/rgw/rgw_lc.cc (Reef v18.2.5, lines 516-534).
+// Adapted from Ceph's zonegroup_lc_check(), checked against src/rgw/rgw_lc.cc v21.2.2:708-727.
 // Copyright (c) 2004-2010 Sage Weil <sage@newdream.net> and the Ceph contributors.
 // Licensed under LGPL-2.1 or LGPL-3, see NOTICE.
 // When all zones in the zonegroup process lifecycle natively (tier_type in {"rgw", "archive", ""}),
