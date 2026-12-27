@@ -2,7 +2,9 @@
 
 Each service reads its configuration from a strict JSON file (except the sender, which is a Lua
 table inside `sender/postrequest.lua`). Unknown keys, duplicate keys, wrong types, and trailing
-data are rejected.
+data are rejected. `agent` and `ingress` must use the same `state_pool`, `control_pool`,
+`counter_pool`, `schedule_pool`, and `base_namespace`; customizing only one side silently separates
+their data.
 
 - `agent` and `ingress` parse JSON through `core/include/tiering/strict_json.h`, which also
   rejects `null` and invalid UTF-8 ([ADR 0002](adr/0002-strict-json-configuration.md)).

@@ -400,3 +400,24 @@ ceph auth ls --format json | jq -e '.auth_dump | all(.entity | startswith("clien
 radosgw-admin script get --context postrequest
 ceph osd pool ls --format json | jq -e 'index("default.rgw.buckets.cold") == null'
 ```
+
+## 6. Throwaway vstart cluster
+
+A packaged vstart host (`tools/ceph/package-build.sh` and `tools/ceph/deploy-build.sh`) ships
+runtime files only, not the Ceph source or build tree needed by `tools/ceph/build-transitiond.sh`.
+Build `transitiond` on the build host before packaging (or copy all three targets with
+`tools/ceph/deploy-transitiond.sh`), then install `/ceph/build/bin/rgw-tier-transitiond` into
+`/opt/rgw-tiering/rgw-tier-transitiond` instead of reading from `${CEPH_ROOT:-/scratch/ceph-v21}/build/bin`.
+
+After `tools/ceph/vstart.sh start` (which does not modify the calling shell or create `/etc/ceph`
+files):
+
+- Export `PATH="/ceph/build/bin:$PATH"`, `LD_LIBRARY_PATH="/ceph/build/lib"`, and
+  `CEPH_CONF="/ceph/build/ceph.conf"`.
+- Point `ceph_conf` in `admin.json` and the three service configs at `/ceph/build/ceph.conf`
+  (readable by the service users), and point `admin.json`'s `keyring_path` at `/ceph/build/keyring`.
+- To exercise the system, create a bucket with `LocationConstraint` set to
+  `<zonegroup api_name>:intelligent-tiering` and `PUT` an object; default-placement traffic is
+  ignored by the sender.
+- Stop the tiering processes (`agent`, `ingress`, `transitiond`) before running
+  `tools/ceph/vstart.sh stop`.

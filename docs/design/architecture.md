@@ -24,7 +24,7 @@ flowchart TD
 | `agent` | Finds due objects, updates scores, picks a tier, requests transitions, repairs lost work | public `librados` |
 | `transitiond` | Runs one transition per request with RGW's code, and reports what happened | RGW internals |
 | `core` | Types, codecs, scoring, policy, and the interfaces between the parts above | none |
-| `algo` | Simulates policies offline with the same scoring and policy code as the agent | none |
+| `algo` | [Simulates policies offline](simulator.md) with the same scoring and policy code as the agent | none |
 
 `transitiond` is a separate process because RGW's internal API changes with every Ceph release. Only
 this small program has to be rebuilt for a new version, and a crash in it cannot take the agent down.
