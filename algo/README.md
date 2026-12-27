@@ -9,9 +9,7 @@ and policy code with `agent` through `core` and has no Ceph dependency.
 cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 ```
 
-The simulator binary is written to `<build>/algo/rgw-tiering-sim`. To run the full example suite
-against Go hashes in release mode, configure with `-DTIERING_SWEEP_GOLDENS=ON`, build, and run
-`ctest --preset release -R SweepGoldens`.
+The simulator binary is written to `<build>/algo/rgw-tiering-sim`.
 
 ## Subcommands
 
@@ -61,3 +59,4 @@ report.md
 - Release benchmark against Go: [`docs/design/simulator-benchmark.md`](../docs/design/simulator-benchmark.md)
 - Trace compression differences: [`docs/adr/0003-trace-gzip-compression.md`](../docs/adr/0003-trace-gzip-compression.md)
 - Manifest v4 format: [`docs/adr/0007-simulator-manifest-v4.md`](../docs/adr/0007-simulator-manifest-v4.md)
+- Native math and random: [`docs/adr/0010-native-math-and-random.md`](../docs/adr/0010-native-math-and-random.md)

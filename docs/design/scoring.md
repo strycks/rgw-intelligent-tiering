@@ -1,15 +1,15 @@
 # Scoring and tier policy (`core/src/{ewma,policy}.cc`)
 
 Both the live [`agent`](agent.md) and the offline simulator link the exact same scoring and policy
-functions from `core`, compiled with `-ffp-contract=off` and using Go-matching math routines
-(`core/src/go_math.cc`) so results match bit for bit.
+functions from `core`, compiled with `-ffp-contract=off` and using standard `<cmath>` routines
+(see [ADR 0010](../adr/0010-native-math-and-random.md)).
 
 ## Discrete EWMA update (`core/src/ewma.cc`)
 
 `ewma_update(prev, delta, k, alpha)` advances an object's access score once per evaluation:
 
 ```text
-score = alpha * delta + go_pow(1 - alpha, k) * prev
+score = alpha * delta + std::pow(1 - alpha, k) * prev
 ```
 
 - `prev` — previous finite score `>= 0` (`0` for a new or revived object).
@@ -25,7 +25,7 @@ When an object has **no live state** (absent or tombstoned) and the job comes fr
 `D >= 0` with `D < today - 1`, `agent/src/worker.cc` decays the fresh score back to `D`:
 
 ```text
-score = score * go_pow(1 - alpha, today - 1 - D)
+score = score * std::pow(1 - alpha, today - 1 - D)
 ```
 
 All accesses in the first snapshot receive the same decay, even if some came later.
@@ -61,16 +61,16 @@ Given the object's current tier `theta = policy.tiers[tier_idx].min_score`:
 
 - If `theta == 0.0` (coldest tier), return empty (`-1` on disk). No predicted hint is needed.
 - If `score < theta`: return `today + 1`.
-- If `score * go_pow(1 - alpha, max_eval_horizon_days) >= theta`: return
+- If `score * std::pow(1 - alpha, max_eval_horizon_days) >= theta`: return
   `today + max_eval_horizon_days`.
 - Otherwise, binary search `lo = 1 .. hi = max_eval_horizon_days` for the smallest `k` such that
-  `score * go_pow(1 - alpha, k) < theta`, and return `today + k`.
+  `score * std::pow(1 - alpha, k) < theta`, and return `today + k`.
 
 All day additions use `add_days()`, which rejects `n < 0` or `int64_t` overflow (`EOVERFLOW`).
 
 ## Concurrency, threads, and crash behavior
 
-- All functions in `ewma.cc`, `policy.cc`, and `go_math.cc` are pure, stateless, and thread-safe.
+- All functions in `ewma.cc` and `policy.cc` are pure, stateless, and thread-safe.
   They perform no I/O, keep no queues or mutable globals, and are called synchronously inside
   agent workers (and the simulator).
 - A retry on a different day can change decay and the decision even with unchanged counters.
@@ -79,10 +79,9 @@ All day additions use `add_days()`, which rejects `n < 0` or `int64_t` overflow 
 
 - **Shared functions.** `algo/src/fullsim_job.cc` supplies a current, tagged snapshot and
   calls `decide` without the agent’s extra first-day decay.
-- **Bit-exact Go math (`go_math.cc`) with `-ffp-contract=off`.** Standard `libm` `pow`/`log`/`exp`
-  can differ by 1 ULP from Go's `math` implementation, shifting threshold crossings and evaluation
-  days. Golden tests check the Go-compatible routines against reference values.
-- **Binary search over `go_pow` instead of closed-form `log`.** Guarantees the chosen `k` agrees
+- **Standard `<cmath>` with `-ffp-contract=off`.** Avoids maintaining a Go math port; scores can
+  differ from Go in the last digits (see [ADR 0010](../adr/0010-native-math-and-random.md)).
+- **Binary search over `std::pow` instead of closed-form `log`.** Guarantees the chosen `k` agrees
   with the exact floating-point decay computation used during future evaluations.
 - **Closed-day batching instead of per-request scoring.** Bounds state writes and lets bursts
   within a day aggregate cleanly before deciding a tier move.

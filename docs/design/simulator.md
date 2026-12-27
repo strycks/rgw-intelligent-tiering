@@ -94,16 +94,21 @@ fixed idle-day baseline independently.
 
 ## Determinism
 
-- **Random source.** Synthetic generation and coordinate descent use `GoRand`
-  (`algo/src/go_rand.cc`), ported from Go's `math/rand/v2` PCG and normal generators.
+- **Random source.** Synthetic generation and coordinate descent use `std::mt19937_64` and standard
+  `<random>` distributions (see [ADR 0010](../adr/0010-native-math-and-random.md)). Generation
+  seeds one generator per object from `(seed, object index)` via `std::seed_seq` and runs on a
+  single thread (libstdc++'s `std::poisson_distribution` calls `lgamma`, which writes global state).
+  Identical traces are no longer guaranteed for the same seed across Go or different C++ standard
+  libraries, so cross-version comparisons pass a shared trace file; for 4 or more tiers, use one
+  coordinate-descent restart to isolate math differences.
 - **Floating-point reproducibility.** `cmake/options.cmake` compiles with `-ffp-contract=off` and
-  `core` supplies Go-matching math routines so results match Go bit for bit.
+  math calls use standard `<cmath>` routines (see [ADR 0010](../adr/0010-native-math-and-random.md)).
 - **Workers and order.** Sorted alphas run across up to `workers` threads into indexed slots; on
   error the sweep stops dispatching and waits for earlier jobs so the first error is deterministic,
   and batches merge in sorted alpha order. Full simulation evaluates candidates sequentially over a
   preprocessed dataset and processes due objects in ascending index.
-- **Compressed traces.** Uncompressed CSV bytes match Go identically; gzip bytes differ (see
-  [ADR 0003](../adr/0003-trace-gzip-compression.md)).
+- **Compressed traces.** Both Go and C++ write deterministic gzip headers and read each other's
+  `.csv.gz` and `trace.meta.json` files (see [ADR 0003](../adr/0003-trace-gzip-compression.md)).
 
 ## Files and schemas
 
