@@ -133,6 +133,7 @@ JitterSource make_jitter(std::uint64_t seed) {
   auto state = std::make_shared<State>(seed);
   return [state]() {
     const std::scoped_lock lock(state->mutex);
+    // Keep the top 53 bits of mt19937_64 output to produce a uniform double in [0, 1).
     return static_cast<double>(state->rng() >> 11) * 0x1p-53;
   };
 }
@@ -188,6 +189,7 @@ Result<ScanAndReaper> build_scan_and_reaper(const Config& config,
     result.scan_stores.push_back(std::move(*store));
   }
 
+  // Reaper stores are opened only when reaping is enabled so callers avoid unused RADOS contexts.
   const auto reap_count = std::max<std::int64_t>(0, config.schedule_reap_workers);
   if (reap_count == 0) {
     return result;

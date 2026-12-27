@@ -29,6 +29,7 @@ enum class ReapStatus {
   kFull,
 };
 
+// Configuration for Reaper. Optional limiter, metrics, logger, and clock must outlive the Reaper.
 struct ReaperOptions {
   // One store per worker thread; ownership guarantees exclusive per-thread access.
   std::vector<std::unique_ptr<ScheduleStore>> stores;
@@ -63,7 +64,10 @@ class Reaper {
   // Waits for all worker threads to exit after a stop has been requested.
   void wait();
 
+  // Queues `oid` for conditional removal at `version`. Safe to call concurrently with pending().
+  // Returns kFull without tracking `oid` when the queue is full so the caller keeps it cached.
   ReapStatus enqueue(std::string oid, std::uint64_t version);
+  // Returns true while `oid` is queued or being removed on a reaper worker thread.
   bool pending(std::string_view oid) const;
   std::size_t pending_len() const;
 

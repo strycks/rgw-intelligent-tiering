@@ -20,6 +20,8 @@
 
 namespace tiering::agent {
 
+// Components wired together by run() and once(). Caller retains ownership of all pointed-to
+// objects for the full duration of the call.
 struct LifecycleDeps {
   const Config& config;
   Clock& clock;
@@ -37,6 +39,7 @@ struct LifecycleDeps {
   ThreadStarter thread_starter{};
 };
 
+// Job outcome counters reported when a single once() pass finishes.
 struct OnceSummary {
   std::uint64_t jobs = 0;
   std::uint64_t committed = 0;
@@ -51,6 +54,7 @@ enum class OnceStatus {
   kPassError,
 };
 
+// Outcome and job summary returned by once().
 struct OnceResult {
   OnceStatus status = OnceStatus::kOk;
   OnceSummary summary;

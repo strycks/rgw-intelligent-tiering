@@ -76,6 +76,7 @@ Result<void> validate(const Config& c, bool mode) {
   if (c.state_pool.empty()) {
     return fail(ErrorKind::kInvalid, "state_pool is required");
   }
+  // Mode commands only touch the mode object in state_pool and do not need the other pools.
   if (!mode) {
     if (c.counter_pool.empty()) {
       return fail(ErrorKind::kInvalid, "counter_pool is required");
@@ -86,6 +87,8 @@ Result<void> validate(const Config& c, bool mode) {
     if (c.control_pool.empty()) {
       return fail(ErrorKind::kInvalid, "control_pool is required");
     }
+    // Control records share no pool with state, counters, or schedules so pool scans only see
+    // objects of one kind.
     if (c.control_pool == c.counter_pool || c.control_pool == c.schedule_pool ||
         c.control_pool == c.state_pool) {
       return fail(ErrorKind::kInvalid,
@@ -245,6 +248,7 @@ Result<Config> load(const std::filesystem::path& path, bool mode) {
   const auto text = trim_space(*input);
   const auto document = parse_strict_json(*input);
   if (!document) {
+    // Reword strict JSON parser failures to match the reference CLI error messages.
     const auto& msg = document.error().message;
     if (text.empty()) {
       return fail(ErrorKind::kInvalid, "invalid JSON: EOF");
@@ -295,11 +299,13 @@ Result<Config> load(const std::filesystem::path& path, bool mode) {
   if (auto result = fields.finish(); !result) {
     return decode_error(*document, result.error());
   }
+
   auto parsed = parse_policy(policy);
   if (!parsed) {
     return decode_error(*document, parsed.error());
   }
   c.policy = std::move(*parsed);
+
   if (c.ceph_cluster.empty()) {
     return fail(ErrorKind::kInvalid, "ceph_cluster must not be empty");
   }
@@ -353,7 +359,8 @@ Result<std::vector<std::uint32_t>> parse_ingress_ids(const std::filesystem::path
   }
   std::vector<std::uint32_t> ids;
   std::unordered_set<std::uint32_t> seen;
-  // Go's scanner needs room for the delimiter even on the final unterminated line.
+  // Match the 64 KiB line limit of the reference scanner, which reserves one byte for a delimiter
+  // even on the final unterminated line.
   std::array<char, 65536> buffer{};
   std::size_t number = 0;
   while (input.getline(buffer.data(), buffer.size())) {

@@ -24,18 +24,23 @@
 
 namespace tiering::agent {
 
+// Optional dispatch guards consulted before pushing keys to the job queue. Any pointer may be null
+// to disable that guard.
 struct Guard {
   Limiter* limiter = nullptr;
   Breaker* breaker = nullptr;
   Holdoff* holdoff = nullptr;
 };
 
+// Day range filter for Scheduler::run_pass(). When filter_day is set, only that day is scanned.
 struct Selection {
   std::int64_t closed_day = 0;
   std::optional<std::int64_t> filter_day{};
   bool include_open_day = false;
 };
 
+// Dependencies injected into Scheduler. Caller owns the referenced queue, inflight set, clock,
+// metrics, logger, reaper, and guards for the lifetime of the Scheduler.
 struct SchedulerDeps {
   Config config;
   std::int64_t day_seconds = 0;

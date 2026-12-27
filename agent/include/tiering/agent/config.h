@@ -12,6 +12,8 @@
 #include "tiering/policy.h"
 
 namespace tiering::agent {
+// Parsed and validated agent configuration. Durations are stored as raw integer counts matching the
+// JSON schema and exposed via chrono helper accessors below.
 struct Config {
   std::string ceph_cluster = "ceph";
   std::string ceph_conf;
@@ -131,12 +133,17 @@ struct Config {
   }
 };
 
+// Parses and validates the full agent configuration file.
 Result<Config> load_config(const std::filesystem::path& path);
+// Parses and validates the minimal configuration needed to read or write cluster day_seconds.
 Result<Config> load_mode_config(const std::filesystem::path& path);
+// Checks day-length constraints that depend on the cluster's effective day_seconds value.
 Result<void> validate_day_seconds(const Config& config, std::int64_t day_seconds);
+// Reads unique canonical ingress IDs in [1, UINT32_MAX], preserving file order for counter sums.
 Result<std::vector<std::uint32_t>> parse_ingress_ids(const std::filesystem::path& path);
 
 namespace config_detail {
+// Declarative table of integer configuration bounds shared by validation and JSON type errors.
 struct Range {
   std::string_view name;
   std::int64_t Config::* member;

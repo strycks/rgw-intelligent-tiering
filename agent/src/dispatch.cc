@@ -36,8 +36,10 @@ WaitResult Limiter::wait(const std::stop_token& stop) {
     }
     auto delay = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::duration<double>((1 - tokens_) / rate_));
+    // Unlock before sleeping so other callers can refill or acquire tokens meanwhile.
     lock.unlock();
     slept = true;
+    // Only a delay truncated to zero gets 1ms; positive sub-millisecond waits pass through.
     if (!clock_.sleep_for(delay > 0ns ? delay : 1ms, stop)) {
       break;
     }
@@ -132,6 +134,8 @@ void Holdoff::fail(const std::string& key) {
   const std::scoped_lock lock(mutex_);
   auto now = clock_.steady_now();
   if (entries_.size() >= capacity_ && !entries_.contains(key)) {
+    // Only evict entries that stayed idle for a full maximum backoff past expiry so flapping keys
+    // do not reset their backoff by churning the table.
     for (auto it = entries_.begin(); it != entries_.end();) {
       if (now >= deadline_after(it->second.until, backoff_.maximum)) {
         it = entries_.erase(it);

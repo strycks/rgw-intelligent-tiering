@@ -164,10 +164,13 @@ Result<void> Scheduler::push_keys(const ScheduleOid& info, const std::vector<std
       }
       continue;
     }
+
+    // Reserve before waiting on breaker/limiter to prevent overlapping ownership of this key.
     auto reservation = inflight_.reserve(std::move(job));
     if (!reservation) {
       continue;
     }
+
     if (guard_.breaker != nullptr && !guard_.breaker->wait_closed(stop)) {
       return fail(ErrorKind::kCancelled, "scheduler stopped");
     }
@@ -180,6 +183,7 @@ Result<void> Scheduler::push_keys(const ScheduleOid& info, const std::vector<std
         ++metrics_->dispatch_throttled;
       }
     }
+
     const auto status = queue_.push(std::move(*reservation), stop);
     if (status == PushStatus::kStopped) {
       return fail(ErrorKind::kCancelled, "scheduler stopped");
@@ -212,6 +216,8 @@ Scheduler::PageOutcome Scheduler::process_first_page(const ScheduleOid& info,
   }
 
   if (page->keys.empty() && !page->more) {
+    // Sample closed_day before removing or enqueueing; the async reaper does not re-check the
+    // clock, so a clock rollback can reopen the day.
     const auto current_closed = closed_day(now_seconds(), config_.close_grace_ms, day_seconds_);
     if (current_closed && info.day <= *current_closed) {
       // Version 0 means the object disappeared between listing and reading; treat it as removed
@@ -222,13 +228,17 @@ Scheduler::PageOutcome Scheduler::process_first_page(const ScheduleOid& info,
         }
         return {.keep_in_cache = false, .error = std::nullopt};
       }
+
       if (use_reaper && reaper_ != nullptr) {
         const auto status = reaper_->enqueue(info.raw, page->version);
         if (status == ReapStatus::kAccepted || status == ReapStatus::kAlreadyPending) {
           return {.keep_in_cache = false, .error = std::nullopt};
         }
+        // Keep the OID in cache when the reaper queue is full so a later tick retries it.
         return {.keep_in_cache = true, .error = std::nullopt};
       }
+
+      // Remove conditionally by version so an entry inserted after our empty read is preserved.
       const auto removed = store_->remove_object_if_version(info.raw, page->version);
       if (removed) {
         if (metrics_ != nullptr) {
@@ -335,6 +345,8 @@ Result<void> Scheduler::tick(std::int64_t closed, const std::stop_token& stop) {
 
   const auto now_steady = clock_.steady_now();
   const auto relist_interval = config_.scheduler_relist_interval();
+  // Relist when the cache is cold, the closed day changes (including rollback), or the relist
+  // interval elapsed. Invalidate on listing error so the next tick does not scan a stale list.
   const bool relist = !due_.valid || closed != due_.closed ||
                       (relist_interval > std::chrono::milliseconds::zero() &&
                        now_steady - due_.listed_at >= relist_interval);
@@ -388,6 +400,7 @@ Result<void> Scheduler::tick(std::int64_t closed, const std::stop_token& stop) {
       ++processed;
     }
   } else {
+    // Keep up to `window` first-page reads in flight while draining results in (day, OID) order.
     const std::size_t window = readers_->size();
     auto batch = std::make_shared<PageReaders::Batch>(count, stop);
     std::size_t next_submit = 0;
@@ -424,6 +437,7 @@ Result<void> Scheduler::tick(std::int64_t closed, const std::stop_token& stop) {
     readers_->cancel_and_drain(*batch);
   }
 
+  // On early exit, retain unprocessed OIDs so the next tick resumes without losing them.
   if (tick_error) {
     for (std::size_t i = processed; i < count; ++i) {
       keep.push_back(std::move(due_.oids[i]));

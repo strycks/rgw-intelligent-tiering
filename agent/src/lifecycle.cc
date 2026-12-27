@@ -86,6 +86,8 @@ void flush_drop_summaries(Clock& clock, Logger* logger, DropLogLimiter* drop_log
   }
 }
 
+// Temporarily replaces WorkerShared::emit for the lifetime of run() or once(), restoring the
+// previous callback on exit.
 class EmitGuard {
  public:
   EmitGuard(WorkerShared& shared, std::function<void(const JobLog&)> emitter)
@@ -103,6 +105,7 @@ class EmitGuard {
   std::function<void(const JobLog&)> previous_;
 };
 
+// Owns the worker threads draining JobQueue and guarantees stop/join on destruction.
 class WorkerPool {
  public:
   explicit WorkerPool(const LifecycleDeps& deps) : deps_(deps) {}
@@ -227,6 +230,8 @@ Result<void> run(const LifecycleDeps& deps, const std::stop_token& stop) {
   std::jthread metrics_thread;
 
   auto abort_all = [&] {
+    // Stop producers before consumers; join workers and lane before flushing so no further drops
+    // arrive during the final summary write.
     sched_stop.request_stop();
     sched_thread = {};
     if (deps.reaper != nullptr) {
@@ -369,6 +374,7 @@ OnceResult once(const LifecycleDeps& deps, const Selection& selection,
   bool forced_stop = false;
   SteadyTime grace_deadline{};
 
+  // Let queued work drain normally until stop fires; only start the grace deadline once stopped.
   if (!workers.wait_idle(stop)) {
     grace_started = true;
     grace_deadline = deadline_after(deps.clock.steady_now(), deps.config.shutdown_grace());

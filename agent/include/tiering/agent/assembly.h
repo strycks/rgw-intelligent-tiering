@@ -23,6 +23,7 @@ namespace tiering::agent {
 using JitterSource = std::function<double()>;
 using ScheduleStoreFactory = std::function<Result<std::unique_ptr<ScheduleStore>>()>;
 
+// Structured startup banner record formatted as a single JSON line.
 struct StartupLog {
   std::int64_t day_seconds = 0;
   std::string ns;
@@ -52,6 +53,7 @@ StartupLog make_startup_log(const Config& config, std::int64_t day_seconds, std:
 JitterSource make_jitter();
 JitterSource make_jitter(std::uint64_t seed);
 
+// Owns optional dispatch guards and the drop log limiter built from Config.
 struct DispatchGuard {
   std::unique_ptr<Limiter> limiter;
   std::unique_ptr<Breaker> breaker;
@@ -72,6 +74,7 @@ struct DispatchGuard {
 DispatchGuard build_dispatch_guard(const Config& config, Clock& clock, Metrics& metrics,
                                    JitterSource jitter = {});
 
+// Owns the optional background page-reader stores and empty-schedule-object reaper.
 struct ScanAndReaper {
   std::vector<std::unique_ptr<ScheduleStore>> scan_stores;
   std::unique_ptr<Limiter> reap_limiter;

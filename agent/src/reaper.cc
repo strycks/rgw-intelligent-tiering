@@ -153,6 +153,8 @@ void Reaper::worker(const std::stop_token& stop, ScheduleStore* store) {
       remove_pending(item.oid);
       return;
     } else {
+      // A removal error may be an unknown outcome; clearing pending lets the scheduler rediscover
+      // the object on relist and safely retry if it remains.
       if (metrics_ != nullptr) {
         ++metrics_->schedule_reap_errors;
       }
@@ -168,6 +170,7 @@ void Reaper::worker(const std::stop_token& stop, ScheduleStore* store) {
         }
       }
     }
+
     remove_pending(item.oid);
     if (on_item_done_) {
       on_item_done_(item.oid);
