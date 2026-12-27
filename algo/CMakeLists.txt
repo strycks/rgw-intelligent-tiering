@@ -42,7 +42,7 @@ tiering_test(algo_test
                      tests/fullsim_golden_test.cc tests/fullsim_input_test.cc
                      tests/fullsim_results_test.cc
                      tests/fullsim_job_test.cc tests/fullsim_metrics_test.cc tests/fullsim_test.cc
-                     tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
+                     tests/cli_run_test.cc tests/cli_test.cc tests/config_test.cc tests/cost_test.cc tests/gen_test.cc
                      tests/go_rand_test.cc tests/manifest_test.cc tests/recency_test.cc
                      tests/report_small_test.cc tests/report_test.cc tests/test_oracle.cc
                      tests/test_oracle_test.cc tests/trace_test.cc tests/viterbi_test.cc

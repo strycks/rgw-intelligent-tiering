@@ -19,9 +19,14 @@ The C++ simulator uses schema `rgw-tiering-algo/manifest/v4`:
   that is rewritten only when its content changes. Without git metadata, they are `"unknown"` and
   `null`.
 - All other manifest fields, their order, and their validation checks stay unchanged.
-- A `manifest/v3` document is rejected with the usual schema mismatch error.
+- A `manifest/v3` document is rejected with `read manifest.json: field "compiler" is missing`,
+  because required v4 fields are decoded before comparing schemas.
 - In `report.md`, the metadata line `Go Version` becomes `Compiler`. Nothing else in the report
   changes.
 
 In `proposed_policy.json`, `also_matches` is `[]` where Go wrote `null` because the base policy had
 left it out. Our policy reader rejects `null`, so the agent can load a proposed policy as it is.
+
+On the command line, filesystem errors may use the platform's wording for the operating system
+reason, and control bytes or invalid UTF-8 in quoted arguments use JSON escaping instead of Go's
+`%q` byte escapes.
