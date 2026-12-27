@@ -30,6 +30,7 @@ _BENCH_DIR = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _BENCH_DIR.parent
 _CONTAINER_DIR = _BENCH_DIR / "container"
 _COMPOSE_DIR = _BENCH_DIR / "compose"
+_REPOSITORY_URL = "https://github.com/strycks/rgw-intelligent-tiering"
 
 
 def _write_exec(path: Path, body: str) -> None:
@@ -65,6 +66,7 @@ def test_dockerfiles_base_user_and_release() -> None:
         assert expected_pkg in text
         assert "USER 10001:10001" in text
         assert "LABEL io.ceph.release=v21.2.2" in text
+        assert f"LABEL org.opencontainers.image.source={_REPOSITORY_URL}" in text
         assert entrypoint in text
 
 

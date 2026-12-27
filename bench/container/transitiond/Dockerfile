@@ -33,6 +33,7 @@ ENV PATH="/opt/rgw-tier-transitiond/bin:$PATH"
 ENV LD_LIBRARY_PATH=/opt/rgw-tier-transitiond/lib
 
 LABEL org.opencontainers.image.revision=$REVISION
+LABEL org.opencontainers.image.source=https://github.com/strycks/rgw-intelligent-tiering
 LABEL io.ceph.release=v21.2.2
 
 USER 10001:10001
