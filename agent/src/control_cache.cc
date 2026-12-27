@@ -22,12 +22,14 @@ Result<BucketControl> ControlCache::get(ControlStore& store, const BucketId& buc
   }
   const auto start = epoch(bucket);
   lock.unlock();
+
   auto record = store.read(bucket);
   if (!record) {
     return record;
   }
+
   lock.lock();
-  // Another reader may already have filled the cache after a deletion.
+  // Prefer an entry populated while we waited, and skip caching if invalidate() ran meanwhile.
   if (auto it = records_.find(bucket); it != records_.end()) {
     return it->second;
   }
@@ -46,6 +48,7 @@ void ControlCache::invalidate(const BucketId& bucket) {
 Result<void> ControlCache::mark_deleted(ControlStore& store, const BucketId& bucket,
                                         std::int64_t day) {
   auto result = store.mark_deleted(bucket, day);
+  // Invalidate even on conflict or unknown outcome because another worker may have marked it.
   invalidate(bucket);
   return result;
 }

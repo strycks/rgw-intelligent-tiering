@@ -26,6 +26,7 @@ std::expected<Snapshot, SnapshotError> take_snapshot(CounterStore& store,
         counter_oid(job.bucket.tenant, job.bucket.instance, job.shard_version, id, job.shard));
   }
   auto results = store.read_each(oids, job.key);
+
   Snapshot snapshot;
   snapshot.items.reserve(ids.size());
   // Inspect each read and its bytes together so a later I/O error cannot mask bad data.

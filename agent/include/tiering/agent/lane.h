@@ -10,6 +10,9 @@
 #include "tiering/clock.h"
 
 namespace tiering::agent {
+// Bounded queue and worker pool that executes object transitions off the evaluation threads.
+// Each lane thread owns its own Worker and stores. Multiple evaluation workers may submit
+// concurrently through Worker::handle().
 class TransitionLane {
  public:
   using Factory = std::function<WorkerResources()>;
@@ -24,6 +27,7 @@ class TransitionLane {
   // Close drains accepted claims normally. Stop also cancels queued claims.
   void close();
   void stop();
+  // Blocks until all lane threads exit.
   void wait();
   // Waits until all lane threads exit or `stop` is requested. Returns true when idle.
   bool wait_idle(const std::stop_token& stop);

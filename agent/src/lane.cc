@@ -65,6 +65,7 @@ void Worker::handle(InflightSet::Reservation job, TransitionLane& lane,
   Task task(std::move(job), shared_.clock.steady_now());
   auto result = evaluate(task, stop);
   if (auto* claim = std::get_if<Claim>(&result)) {
+    // Hand off the task and its inflight reservation so the lane thread runs execute and finish.
     lane.submit(*this, std::move(task), *claim, stop);
   } else {
     finish(task, std::get<ResultCode>(result));
@@ -87,7 +88,7 @@ bool TransitionLane::enqueue(Item& item, const std::stop_token& stop) {
 }
 
 void TransitionLane::run(Worker& worker) {
-  // Always drain. Even a canceled job owns a reservation and needs its log.
+  // Always drain queued items even after stop() so every reservation runs finish() and emit().
   for (;;) {
     auto popped = queue_.pop();
     if (!popped.item) {

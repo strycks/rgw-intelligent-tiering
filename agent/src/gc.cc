@@ -30,6 +30,7 @@ Worker::ResultCode Worker::mark_deleted(Task& t) {
     if (!ctl) {
       return t.drop(reason("control_error", ctl.error()));
     }
+    // Either terminal status already satisfies the deletion goal.
     if (ctl->reshard_status != kControlStatusDeleted &&
         ctl->reshard_status != kControlStatusPurged) {
       return t.drop(kind == ErrorKind::kConflict ? "bucket_mark_conflict" : "bucket_mark_unknown");
@@ -45,6 +46,8 @@ Worker::ResultCode Worker::tombstone(Task& t) {
   if (!next) {
     return t.drop("overflow");
   }
+  // Keep the existing GC schedule when the counter total has not moved since the tombstone was
+  // written, avoiding a pointless generation bump.
   if (t.state.deleted && t.state.last_cnt == t.total) {
     return gc_wait(t);
   }
@@ -54,6 +57,8 @@ Worker::ResultCode Worker::tombstone(Task& t) {
 
 Worker::ResultCode Worker::gc_wait(Task& t) {
   t.log.path = "gc_wait";
+  // Insert the tombstone's GC day (which may already be due on manual eval) before schedule()
+  // cleans up any closed entry.
   if (!insert(t, t.state.next_eval_day)) {
     return ResultCode::Dropped;
   }
@@ -69,9 +74,11 @@ Worker::ResultCode Worker::collect(Task& t, const Snapshot& snap) {
       items.push_back({item.oid, *item.raw});
     }
   }
+
   const auto& key = t.job().key;
   auto results = stores_.counters->compare_and_delete_each(items, key);
-  // Keep counting successful deletes even after the first failure determines the result.
+  // Keep inspecting all results after the first failure so counters_deleted stays accurate for
+  // deletions that did succeed.
   std::optional<ResultCode> first;
   for (std::size_t i = 0; i < items.size(); ++i) {
     if (results[i]) {
@@ -89,6 +96,8 @@ Worker::ResultCode Worker::collect(Task& t, const Snapshot& snap) {
       }
       continue;
     }
+    // Readback classifies current bytes, not write history: a deleted counter can be recreated at
+    // the same count, and equal bytes after an unknown delete do not prove the delete failed.
     const auto& item = items[i];
     auto read = stores_.counters->read(item.oid, {&key, 1});
     if (!read) {
@@ -104,12 +113,16 @@ Worker::ResultCode Worker::collect(Task& t, const Snapshot& snap) {
                                                         : ResultCode::Conflict;
     }
   }
+
+  // Delete the state record only after every counter from the snapshot is gone; returning here
+  // keeps both the tombstone and schedule entry so a later pass can finish GC.
   if (first) {
     if (*first == ResultCode::Conflict) {
       ++shared_.metrics.gc_counter_conflict;
     }
     return *first;
   }
+
   if (hooks_.after_counters) {
     hooks_.after_counters(key);
   }
@@ -120,6 +133,7 @@ Worker::ResultCode Worker::collect(Task& t, const Snapshot& snap) {
   if (result == Cas::Dropped) {
     return ResultCode::Dropped;
   }
+
   t.invalidate = true;
   t.log.state_deleted = true;
   ++shared_.metrics.gc_state_deleted;

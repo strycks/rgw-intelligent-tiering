@@ -32,6 +32,9 @@ namespace tiering::agent {
 namespace {
 auto decode(const std::string& raw) { return decode_tiering_state(std::as_bytes(std::span(raw))); }
 
+// Valid decoded states may carry next_eval_day == -1, but every caller passes a non-negative day:
+// schedule() guards next >= 0, gc_wait() uses a tombstone (next_eval_day > last_eval_day >= 0),
+// today is validated, and remove_closed() rejects day < 0.
 std::string entry(const Job& j, std::int64_t day) {
   return *schedule_oid(day, j.bucket.tenant, j.bucket.instance, j.shard_version, j.shard);
 }
@@ -106,16 +109,22 @@ JobLog Worker::finish(Task& t, ResultCode code) {
     l.today = std::max<std::int64_t>(0, day(now));
   }
   l.level = job_log_level(l, t.delete_error);
+
   auto key = t.job().inflight_key();
+  // Drop stale leases before installing any replacement lease from this attempt.
   if (t.invalidate || code == ResultCode::Conflict) {
     shared_.pending.erase(key);
   }
   if (t.lease) {
     shared_.pending.put(key, *t.lease, millis(now));
   }
+
   ++shared_.metrics.jobs_done;
   shared_.metrics.inc_path(l.path);
   shared_.metrics.inc_result(l.result);
+
+  // Update holdoff before release; the scheduler checks blocked() before reserve(), so a pass
+  // already past blocked() can still reserve after release. Skip breaker/lane drops.
   if (code != ResultCode::Dropped) {
     shared_.holdoff.clear(key);
   } else if (l.drop_reason != "discover_breaker_open" &&
@@ -123,6 +132,8 @@ JobLog Worker::finish(Task& t, ResultCode code) {
              l.drop_reason != "transition_lane_canceled") {
     shared_.holdoff.fail(key);
   }
+
+  // Release the reservation before emitting so slow log output does not keep the key inflight.
   {
     auto release = std::move(t.held);
   }
@@ -133,10 +144,14 @@ JobLog Worker::finish(Task& t, ResultCode code) {
 Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
   const auto& j = t.job();
   auto& l = t.log;
+  // Reject while the breaker is open without touching RADOS or transitiond.
   if (shared_.breaker.is_open()) {
     ++shared_.metrics.breaker_rejected;
     return t.drop("discover_breaker_open");
   }
+
+  // Reject a known incompatible control status or shard before reading state or counters.
+  // A cached or in-flight control read can still predate deletion or resharding.
   auto ctl = shared_.controls.get(*stores_.control, j.bucket);
   if (!ctl) {
     return t.drop(ctl.error().kind == ErrorKind::kNotFound ? "control_missing"
@@ -159,6 +174,7 @@ Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
     return t.drop("shard_mismatch");
   }
   t.bucket_name = ctl->bucket_name;
+
   auto now = shared_.clock.now();
   if (shared_.pending.get(j.inflight_key(), millis(now))) {
     l.today = std::max<std::int64_t>(day(now), 0);
@@ -166,6 +182,9 @@ Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
     ++shared_.metrics.pending_cache_hit;
     return ResultCode::Deferred;
   }
+
+  // Read state before counters: pairing a newer state with older counters could lose accesses, and
+  // taking the snapshot before discover lets GC compare-delete the exact bytes observed here.
   auto raw = stores_.state->read(t.oid, j.key);
   if (!raw) {
     return t.drop(reason("state_read", raw.error()));
@@ -191,11 +210,12 @@ Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
     st = std::move(*decoded);
     l.gen_before = st.generation;
     l.score_before = st.score;
+    // Skip counter reads when an active lease already defers the key.
     if (st.pending && pending(shared_.clock.now())) {
       return ResultCode::Deferred;
     }
   }
-  // A newer state paired with older counters could lose accesses.
+
   auto snap = take_snapshot(*stores_.counters, shared_.ingress_ids, j);
   if (!snap) {
     auto& e = snap.error();
@@ -205,11 +225,15 @@ Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
     return t.drop(e.cause ? reason("counter", *e.cause) : "counter");
   }
   t.total = snap->total;
+
+  // Read the clock after I/O so day checks reflect time elapsed during the reads.
   now = shared_.clock.now();
   if (day(now) < st.last_eval_day) {
     return t.drop("clock_regression");
   }
   l.today = day(now);
+
+  // Decoded state always has generation >= 1, so generation == 0 means no state record exists.
   if (!st.generation && !t.total) {
     l.path = "no_data";
     return schedule(t);
@@ -222,6 +246,7 @@ Worker::Evaluation Worker::evaluate(Task& t, const std::stop_token& stop) {
     l.target = st.pending->target;
   } else if (st.deleted) {
     if (t.total <= st.last_cnt) {
+      // Manual eval (day < 0) never deletes counters or state.
       if (j.day < 0 || l.today < st.next_eval_day) {
         return gc_wait(t);
       }
@@ -257,6 +282,7 @@ Worker::Evaluation Worker::discover(Task& t, const Snapshot& snap, const std::st
   ++shared_.metrics.discover_rpc_calls;
   auto reply = shared_.client.discover(request, shared_.config.discover_rpc_timeout(), stop);
   if (!reply || !accepts(request, *reply)) {
+    // A local cancellation on shutdown gives no evidence about daemon health.
     if (reply || reply.error().kind != ErrorKind::kCancelled) {
       shared_.breaker.record_failure();
     }
@@ -271,6 +297,7 @@ Worker::Evaluation Worker::discover(Task& t, const Snapshot& snap, const std::st
     }
     return t.drop("discover_rpc");
   }
+
   auto out = reply->outcome;
   if (out == TransitionOutcome::kOverloaded || out == TransitionOutcome::kShuttingDown) {
     shared_.breaker.record_failure();
@@ -278,10 +305,13 @@ Worker::Evaluation Worker::discover(Task& t, const Snapshot& snap, const std::st
     shared_.breaker.record_success();
   }
   l.discover_outcome = transition_outcome_name(out);
+
   if (is_bucket_not_found(*reply)) {
     return mark_deleted(t);
   }
   if (out == TransitionOutcome::kNotFound) {
+    // A tombstone whose counter total dropped (for example after a partial GC) goes straight to
+    // collect() so its remaining counters and state can be reclaimed.
     return t.state.deleted && t.total < t.state.last_cnt ? collect(t, snap) : tombstone(t);
   }
   if (out != TransitionOutcome::kDiscovered) {
@@ -309,10 +339,13 @@ Worker::Evaluation Worker::score(Task& t, const ObjectSnapshot& object) {
   if (!value) {
     return t.drop("score_invalid");
   }
+  // Without live state, decay from the schedule day rather than treating accesses as arriving
+  // right before today.
   if (fresh && t.job().day >= 0 && t.job().day < l.today - 1) {
     *value *= go_pow(1 - policy.ewma_alpha, static_cast<double>(l.today - 1 - t.job().day));
   }
   l.score_after = *value;
+
   auto decision = decide(policy, *value, object, t.job().key, l.today);
   if (!decision) {
     return t.drop(decision.error().code == EDOM ? "score_invalid" : "overflow");
@@ -352,6 +385,9 @@ Worker::Cas Worker::cas(Task& t, const TieringState* desired) {
       t.drop(reason("state_write", e));
       return Cas::Dropped;
     }
+
+    // Readback classifies current bytes, not write history: a later writer may supersede a CAS that
+    // actually applied. Missing state matches an empty expected value on initial insert.
     auto current = stores_.state->read(t.oid, key);
     if (!current) {
       t.drop(reason("cas_unknown", current.error()));
@@ -390,6 +426,9 @@ Worker::ResultCode Worker::save(Task& t, const TieringState& next, bool repair, 
 
 Worker::ResultCode Worker::conflict(Task& t) {
   t.invalidate = true;
+  // Re-reading the winner is best-effort to avoid stranding a schedule entry when the winner
+  // already committed; if the read fails or the state is missing/corrupt, keep the old entry for
+  // the next pass and still report conflict.
   auto raw = stores_.state->read(t.oid, t.job().key);
   if (raw) {
     const auto& bytes = *raw;
@@ -417,6 +456,8 @@ bool Worker::insert(Task& t, std::int64_t next) {
 }
 
 Worker::ResultCode Worker::schedule(Task& t, std::int64_t next, bool hint) {
+  // Keep a scheduled job's old entry for retry until required inserts succeed; a crash after
+  // insert may leave both entries, and some jobs intentionally have no successor.
   if (next >= 0 && !insert(t, next)) {
     return ResultCode::Dropped;
   }
@@ -432,6 +473,7 @@ Worker::ResultCode Worker::schedule(Task& t, std::int64_t next, bool hint) {
 
 void Worker::remove_closed(Task& t) {
   const auto& j = t.job();
+  // Manual eval (day < 0) skips schedule cleanup; gc_wait() still inserts its GC day.
   if (j.day < 0) {
     return;
   }
@@ -447,6 +489,7 @@ void Worker::remove_closed(Task& t) {
     }
     return;
   }
+  // Open days are still accepting writes; leave their entries for the scheduler once closed.
   if (j.day > *closed) {
     return;
   }
@@ -456,6 +499,7 @@ void Worker::remove_closed(Task& t) {
     t.log.entry_deleted = true;
     return;
   }
+  // Cleanup failure may be an unknown outcome; if the entry remains, retrying is harmless.
   t.delete_error = true;
   ++shared_.metrics.entry_delete_error;
   if (shared_.diagnostic) {
