@@ -186,12 +186,15 @@ for suppressed job lines. Ingress credits `committed_counter_delta` before sched
 Each worker flushes one batch while `flush_queue_capacity` more (default `1`) can wait. When the
 queue is full, the handoff of the next batch is retried with doubling delays. When either handoff
 limit is reached, the batch is dropped with everything counted into it meanwhile
-(`dropped_delta_handoff`). With the defaults the five attempts are normally used up after about 1.5
-seconds (100, 200, 400 and 800 ms, each ±20%), long before `handoff_max_elapsed_ms`, so raising that
-alone does not help. If `handoff_retry_exhausted` grows, raise both, for example
-`handoff_max_attempts` to `100` and `handoff_max_elapsed_ms` to `60000`. Memory stays bounded by
-`active_max_keys` and `active_max_identity_bytes`: at these limits known keys are still counted, and
-new keys that do not fit are dropped (`active_limit_drop`).
+(`dropped_delta_handoff`). With the defaults (`100` attempts, `60000` ms) that happens about a minute
+after the first blocked handoff: the delays grow to `retry_max_ms`, so the time limit is reached first.
+If `handoff_retry_exhausted` grows, first find out why flushes are slow (`last_flush_duration_ms` shows
+the last successful one) or whether a flush worker is parked after a failure. Then raise
+`handoff_max_elapsed_ms`, and `handoff_max_attempts` when it is the limit that is reached: a
+configuration that still sets the Go values (`5` and `10000`) gives up after about 1.5 seconds, and more
+time alone does not help it. See [ADR 0009](../adr/0009-ingress-handoff-limits.md). The waiting batch of
+each worker stays bounded by `active_max_keys` and `active_max_identity_bytes`: at these limits known
+keys are still counted, and new keys that do not fit are dropped (`active_limit_drop`).
 
 ### `transitiond` errors and exit codes
 

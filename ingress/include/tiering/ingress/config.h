@@ -34,8 +34,8 @@ struct Config {
   std::int64_t batch_max_bytes = 1048576;
   std::int64_t retry_base_ms = 100;
   std::int64_t retry_max_ms = 5000;
-  int handoff_max_attempts = 5;
-  std::int64_t handoff_max_elapsed_ms = 10000;
+  int handoff_max_attempts = 100;
+  std::int64_t handoff_max_elapsed_ms = 60000;
   int control_max_attempts = 5;
   std::int64_t control_max_elapsed_ms = 10000;
   int counter_read_max_attempts = 5;

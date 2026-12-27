@@ -208,10 +208,10 @@ TEST(Config, ValidatesFieldRangesAndPaths) {
 
   cfg.handoff_max_attempts = 0;
   EXPECT_FALSE(cfg.validate().has_value());
-  cfg.handoff_max_attempts = 5;
+  cfg.handoff_max_attempts = 100;
   cfg.handoff_max_elapsed_ms = 0;
   EXPECT_FALSE(cfg.validate().has_value());
-  cfg.handoff_max_elapsed_ms = 10000;
+  cfg.handoff_max_elapsed_ms = 60000;
 
   cfg.control_max_attempts = 0;
   EXPECT_FALSE(cfg.validate().has_value());
@@ -249,7 +249,8 @@ TEST(Config, ValidatesFieldRangesAndPaths) {
   EXPECT_EQ(cfg.shutdown_grace(), std::chrono::milliseconds(10000));
   EXPECT_EQ(cfg.retry_base(), std::chrono::milliseconds(100));
   EXPECT_EQ(cfg.retry_max(), std::chrono::milliseconds(5000));
-  EXPECT_EQ(cfg.handoff_max_elapsed(), std::chrono::milliseconds(10000));
+  EXPECT_EQ(Config{}.handoff_max_attempts, 100);
+  EXPECT_EQ(Config{}.handoff_max_elapsed(), std::chrono::milliseconds(60000));
   EXPECT_EQ(cfg.control_max_elapsed(), std::chrono::milliseconds(10000));
   EXPECT_EQ(cfg.counter_read_max_elapsed(), std::chrono::milliseconds(10000));
   EXPECT_EQ(cfg.counter_set_max_elapsed(), std::chrono::milliseconds(10000));

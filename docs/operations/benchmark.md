@@ -200,8 +200,8 @@ The default configs in `bench/compose/config/*.json` include only `STANDARD` and
 lines to stdout (matching Go) and startup and error diagnostics to stderr.
 
 After each phase check `dropped_delta_handoff` in `INGRESS_METRICS:`: it must be `0`, or the run
-undercounts accesses. With the default handoff limits this happens when flushes fall behind for more
-than about 1.5 seconds, as on hard disks; see
+undercounts accesses. With the default handoff limits this happens when a batch cannot be handed to the
+flush worker for about a minute; see
 [lost counts on slow storage](runbook.md#lost-counts-on-slow-storage).
 
 Copy the built sender module into the RGW host mount and install the patched Lua script. Set

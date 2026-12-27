@@ -88,7 +88,7 @@ processes before running `tools/ceph/vstart.sh stop`.
 | Reference | [wire & OMAP protocol](docs/protocol.md), [configuration keys](docs/configuration.md) |
 | Operations | [deployment & lifecycle](docs/operations/deployment.md), [runbook](docs/operations/runbook.md), [benchmark](docs/operations/benchmark.md) |
 | Simulator benchmark | [C++ vs Go simulator](docs/design/simulator-benchmark.md) |
-| Decisions (ADRs) | [0001](docs/adr/0001-codec-differences-from-go.md), [0002](docs/adr/0002-strict-json-configuration.md), [0003](docs/adr/0003-trace-gzip-compression.md), [0004](docs/adr/0004-ingress-differences-from-go.md), [0005](docs/adr/0005-agent-differences.md), [0006](docs/adr/0006-sender-socket-path.md), [0007](docs/adr/0007-simulator-manifest-v4.md), [0008](docs/adr/0008-bench-ceph-v21.md) |
+| Decisions (ADRs) | [0001](docs/adr/0001-codec-differences-from-go.md), [0002](docs/adr/0002-strict-json-configuration.md), [0003](docs/adr/0003-trace-gzip-compression.md), [0004](docs/adr/0004-ingress-differences-from-go.md), [0005](docs/adr/0005-agent-differences.md), [0006](docs/adr/0006-sender-socket-path.md), [0007](docs/adr/0007-simulator-manifest-v4.md), [0008](docs/adr/0008-bench-ceph-v21.md), [0009](docs/adr/0009-ingress-handoff-limits.md) |
 | Components | [sender](sender/README.md), [ingress](ingress/README.md), [agent](agent/README.md), [transitiond](transitiond/README.md), [algo](algo/README.md), [bench](bench/README.md) |
 
 ## Status and limits
