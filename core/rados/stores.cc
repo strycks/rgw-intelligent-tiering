@@ -92,6 +92,7 @@ struct Context {
     const int code = write_errno(io.operate(std::string(oid), &op), comparisons);
     if (code != 0) {
       auto kind = comparisons.empty() ? write_error_kind(code) : compare_error_kind(code);
+      // Exclusive create uses EEXIST to signal an already-present control record.
       if (exclusive && code == EEXIST) {
         kind = ErrorKind::kConflict;
       }
@@ -162,12 +163,15 @@ class Paged : public Listed<Interface> {
                       &status);
     auto fields = this->ctx_.fetch(oid, op, values, status);
     if (!fields) {
+      // A missing schedule, state, or counter object reads as an empty page so callers do not
+      // have to special-case ENOENT while scanning.
       if (fields.error().kind == ErrorKind::kNotFound) {
         return P{};
       }
       return std::unexpected(fields.error());
     }
     if constexpr (std::is_same_v<P, VersionedKeyPage>) {
+      // Read before another operation on the same context replaces the observed version.
       page.version = this->ctx_.io.get_last_version();
     }
     for (auto& [key, value] : *fields) {
@@ -231,6 +235,8 @@ class State final : public Values<StateStore> {
     Write op;
     int status = 0;
     if (expected.empty()) {
+      // Initial insert may need to create the object; updates require it to still exist so a
+      // deleted object fails with kNotFound rather than being recreated.
       op.create(false);
     } else {
       op.assert_exists();
@@ -292,6 +298,8 @@ class Counter final : public Values<CounterStore> {
                                                     View key) override {
     std::vector<CounterSlot<Write>> slots(items.size());
     std::vector<Result<void>> results(items.size());
+    // Submit every compare-and-delete first so RADOS executes them in parallel, then wait for all
+    // completions before returning results in input order.
     for (std::size_t i = 0; i < items.size(); ++i) {
       const auto& [oid, expected] = items[i];
       if (expected.empty()) {
@@ -309,6 +317,7 @@ class Counter final : public Values<CounterStore> {
       slot.completion.reset(librados::Rados::aio_create_completion());
       slot.submitted = ctx_.io.aio_operate(oid, slot.completion.get(), &slot.op);
     }
+
     for (std::size_t i = 0; i < items.size(); ++i) {
       if (results[i]) {
         auto& slot = slots[i];
@@ -325,6 +334,7 @@ class Counter final : public Values<CounterStore> {
   std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
     std::vector<CounterSlot<librados::ObjectReadOperation>> slots(oids.size());
     const std::set<std::string> keys{std::string(key)};
+    // Submit every read first so RADOS executes them in parallel.
     for (std::size_t i = 0; i < oids.size(); ++i) {
       if (oids[i].contains('\0')) {
         continue;
@@ -421,6 +431,8 @@ class Schedule final : public Paged<ScheduleStore, VersionedKeyPage> {
     if (result || !result.error().code) {
       return result;
     }
+    // RADOS reports EOVERFLOW both for version mismatch and missing objects at version 0; stat
+    // resolves the ambiguity.
     return classify_remove_if_version(result.error().code, [&] {
       std::uint64_t size = 0;
       return -ctx_.io.stat(std::string(oid), &size, nullptr);
@@ -555,6 +567,7 @@ Result<RadosCluster> RadosCluster::connect(const RadosOptions& options) {
   if (rc >= 0 && !options.keyring.empty()) {
     rc = cluster.conf_set("keyring", options.keyring.c_str());
   }
+  // Apply timeouts before connect() so even early monitor/OSD operations inherit them.
   if (rc >= 0 && options.osd_timeout_seconds > 0) {
     rc = cluster.conf_set("rados_osd_op_timeout",
                           std::to_string(options.osd_timeout_seconds).c_str());
