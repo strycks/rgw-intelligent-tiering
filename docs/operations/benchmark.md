@@ -102,7 +102,7 @@ bench/container/build-on-vm.sh \
   --host <build-host> \
   --baseline <commit> \
   --remote-root /scratch/bench-images \
-  --tag cpp-<short-sha> \
+  --tag <short-sha> \
   --build-image tiering-unit:local \
   --cpuset-cpus 10-15 \
   --build-jobs 6 \
