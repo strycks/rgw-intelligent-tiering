@@ -8,6 +8,7 @@
 #include "tiering/agent/metrics.h"
 #include "tiering/agent/scheduler.h"
 #include "tiering/go_json.h"
+
 namespace tiering::agent::cli {
 int run_once(const Context& ctx, const LifecycleDeps& deps) {
   auto now = std::chrono::floor<std::chrono::seconds>(ctx.clock.now()).time_since_epoch().count();

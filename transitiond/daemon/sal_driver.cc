@@ -38,6 +38,7 @@ namespace rgw::tier::transition {
 
 struct SalRuntime {
   explicit SalRuntime(CephContext* cct) : pool(cct->_conf->rgw_thread_pool_size) {}
+
   ceph::async::io_context_pool pool;
   std::unique_ptr<rgw::sal::ConfigStore> store;
   rgw::SiteConfig site;
@@ -45,6 +46,7 @@ struct SalRuntime {
 };
 
 SalContext::SalContext() = default;
+
 SalContext::~SalContext() { shutdown_sal(this); }
 
 // Adapted from Ceph's zonegroup_lc_check(), checked against src/rgw/rgw_lc.cc v21.2.2:708-727.
@@ -70,6 +72,7 @@ bool compute_zonegroup_lc_plain(const DoutPrefixProvider* dpp, rgw::sal::Driver*
     return (tier_type == "rgw" || tier_type == "archive" || tier_type == "");
   });
 }
+
 int init_sal(const Config& cfg, SalContext* out_ctx, std::string* err_msg) {
   int major = 0, minor = 0, patch = 0;
   const char* version = ceph_version_to_str();

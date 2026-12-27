@@ -57,6 +57,7 @@ TEST(Flags, ParsesIntegerBasesSignsAndDigitSeparators) {
   check("+60", 60);
   check("-0", 0);
 }
+
 TEST(Flags, RejectsInvalidIntegerDigitsAndSeparators) {
   for (auto text : {"08", "1__0", "1_", "0x"}) {
     Flags flags{{"day", {"-1", "day", "int"}}};

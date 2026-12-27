@@ -10,6 +10,7 @@
 #include "tiering/go_json.h"
 #include "tiering/rados_names.h"
 #include "tiering/store.h"
+
 namespace tiering::agent::cli {
 int mode_error(const Error& error) {
   if (error.kind == ErrorKind::kInvalid) {
@@ -17,6 +18,7 @@ int mode_error(const Error& error) {
   }
   return failure("read_mode", error.message);
 }
+
 int mode(ModeStore& store, const Config& config, std::optional<std::int64_t> day_seconds) {
   const bool setting = day_seconds.has_value();
   if (setting) {

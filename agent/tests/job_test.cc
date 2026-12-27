@@ -61,6 +61,7 @@ TEST(Gc, MatchesGoKeysAndDays) {
     EXPECT_EQ(gc_day(100, j.inflight_key(), 1, 1), 101);
   }
 }
+
 TEST(Gc, SpreadsDeterministically) {
   std::array<int, 7> counts{};
   for (int i = 0; i < 70000; ++i) {
@@ -77,6 +78,7 @@ TEST(Gc, SpreadsDeterministically) {
     EXPECT_LE(count, 12000);
   }
 }
+
 TEST(Gc, RejectsOverflowAndInvalidRanges) {
   auto key = make_job(0).inflight_key();
   EXPECT_FALSE(gc_day(std::numeric_limits<std::int64_t>::max() - 1, key, 1, 7));
@@ -104,6 +106,7 @@ TEST(InflightSet, HoldsKeyAcrossMovesAndDays) {
   EXPECT_TRUE(set.reserve(j));
   EXPECT_EQ(set.size(), 0U);
 }
+
 TEST(JobQueue, DrainsInOrderAndReleasesRejectedJobs) {
   InflightSet set;
   JobQueue queue(3);
@@ -142,6 +145,7 @@ TEST(JobQueue, DrainsInOrderAndReleasesRejectedJobs) {
   EXPECT_EQ(queue.pop().status, PopStatus::kClosed);
   EXPECT_EQ(set.size(), 0U);
 }
+
 TEST(JobQueue, CloseWakesProducers) {
   InflightSet set;
   JobQueue queue(1);
@@ -167,6 +171,7 @@ TEST(JobQueue, CloseWakesProducers) {
   producers.clear();
   EXPECT_EQ(set.size(), 1U);
 }
+
 TEST(JobQueue, AccountsForEveryJobDuringStopAndClose) {
   std::mt19937 random(745);
   for (int round = 0; round < 12; ++round) {

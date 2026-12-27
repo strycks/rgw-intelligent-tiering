@@ -16,6 +16,7 @@ struct Flag {
   std::string type = "string";
   std::optional<std::int64_t> integer{};  // Set only for an explicitly supplied integer.
 };
+
 using Flags = std::map<std::string, Flag>;
 // Returns an exit code for help and usage errors.
 std::optional<int> parse_flags(int argc, char** argv, Flags& flags);

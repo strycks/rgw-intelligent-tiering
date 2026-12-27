@@ -262,6 +262,7 @@ TEST(Lifecycle, OnceSerializesSameKeyAndProbeDetectsOverlap) {
     int exits = 0;
     bool negative = false;
     bool wait_for_overlap = false;
+
     void enter() {
       bool reached = false;
       {
@@ -285,6 +286,7 @@ TEST(Lifecycle, OnceSerializesSameKeyAndProbeDetectsOverlap) {
         std::this_thread::sleep_for(50ms);
       }
     }
+
     void exit() {
       const std::scoped_lock lock(mu);
       --cur;

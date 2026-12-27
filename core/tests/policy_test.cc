@@ -56,6 +56,7 @@ TEST(Policy, ComputesGoldenNextEvalDays) {
     std::optional<std::int64_t> want;
     const char* desc;
   };
+
   const std::vector<Case> cases = {
       {.score = 2.75, .tier_idx = 0, .want = 102, .desc = "S=2.75, theta=1.0"},
       {.score = 2.75, .tier_idx = 2, .want = 105, .desc = "S=2.75, theta=0.1"},
@@ -267,6 +268,7 @@ TEST(Policy, SatisfiesBinarySearchInvariantOnNextEvalDayEdgeCases) {
     int tier_idx;
     const char* desc;
   };
+
   const std::vector<Case> cases = {
       {.policy = {.ewma_alpha = 1e-20,
                   .tiers = {{.storage_class = "T1", .also_matches = {}, .min_score = 1.0},

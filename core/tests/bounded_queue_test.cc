@@ -27,9 +27,12 @@ struct TrackMove {
   bool moved_from = false;
 
   explicit TrackMove(std::string v) : value(std::move(v)) {}
+
   TrackMove(const TrackMove&) = default;
   TrackMove& operator=(const TrackMove&) = default;
+
   TrackMove(TrackMove&& other) noexcept : value(std::move(other.value)) { other.moved_from = true; }
+
   TrackMove& operator=(TrackMove&& other) noexcept {
     if (this != &other) {
       value = std::move(other.value);
@@ -37,6 +40,7 @@ struct TrackMove {
     }
     return *this;
   }
+
   ~TrackMove() = default;
 };
 

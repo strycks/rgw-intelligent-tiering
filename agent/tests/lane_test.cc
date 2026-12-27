@@ -31,6 +31,7 @@ struct LaneEnv : Env {
   std::mutex mutex;
   std::map<std::string, JobLog> done;
   std::latch active{1}, release{1};
+
   LaneEnv() {
     cfg.transition_lane_capacity = 1;
     shared.emit = [this](const JobLog& l) {
@@ -45,6 +46,7 @@ struct LaneEnv : Env {
       return TransitionResponse{Out::kCompleted, 0, {}, 0, req.job_id, {}};
     };
   }
+
   void submit(Worker& w, TransitionLane& lane, const std::string& key, int n = 1,
               const std::stop_token& stop = {}) {
     Job job = j;
@@ -58,6 +60,7 @@ struct LaneEnv : Env {
     }
     w.handle(std::move(*held), lane, stop);
   }
+
   void drained(std::size_t count) {
     EXPECT_EQ(inflight.size(), 0U);
     EXPECT_EQ(metrics.transition_lane_active, 0);
@@ -66,6 +69,7 @@ struct LaneEnv : Env {
     EXPECT_EQ(done.size(), count);
   }
 };
+
 TEST(TransitionLane, FastJobFinishesWhileClaimHoldsReservation) {
   LaneEnv e;
   Worker w(e.shared, e.resources());
@@ -84,6 +88,7 @@ TEST(TransitionLane, FastJobFinishesWhileClaimHoldsReservation) {
   EXPECT_TRUE(e.inflight.reserve(e.j));
   EXPECT_EQ(e.done.at("61").result, "committed");
 }
+
 TEST(TransitionLane, RechecksDayBreakerAndLeaseWhenDequeued) {
   for (const std::string mode : {"day", "breaker", "lease"}) {
     LaneEnv e;
@@ -131,6 +136,7 @@ TEST(TransitionLane, RechecksDayBreakerAndLeaseWhenDequeued) {
     }
   }
 }
+
 TEST(TransitionLane, IndependentThreadsRetryConcurrently) {
   LaneEnv e;
   e.cfg.transition_lane_size = 2;
@@ -158,6 +164,7 @@ TEST(TransitionLane, IndependentThreadsRetryConcurrently) {
   EXPECT_EQ(e.client.moves, 4);
   EXPECT_EQ(e.metrics.result_committed, 2U);
 }
+
 TEST(TransitionLane, FullQueueRacesSubmitAgainstCloseAndStop) {
   for (const std::string mode : {"close", "stop", "cancel", "drain"}) {
     LaneEnv e;

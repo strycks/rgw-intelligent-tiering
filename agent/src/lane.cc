@@ -34,24 +34,32 @@ TransitionLane::TransitionLane(WorkerShared& shared, const Factory& make, const 
     throw;
   }
 }
+
 TransitionLane::~TransitionLane() {
   stop();
   wait();
 }
+
 void TransitionLane::close() { queue_.close(); }
+
 void TransitionLane::stop() {
   stop_.request_stop();
   close();
 }
+
 void TransitionLane::wait() { threads_.join(); }
+
 bool TransitionLane::wait_idle(const std::stop_token& stop) { return threads_.wait_idle(stop); }
+
 bool TransitionLane::wait_until(Clock& clock, SteadyTime deadline) {
   return threads_.wait_until(clock, deadline);
 }
+
 void TransitionLane::publish() {
   const std::scoped_lock lock(gauge_);
   shared_.metrics.transition_lane_queued = static_cast<std::int64_t>(queue_.size());
 }
+
 void Worker::handle(InflightSet::Reservation job, TransitionLane& lane,
                     const std::stop_token& stop) {
   Task task(std::move(job), shared_.clock.steady_now());
@@ -62,6 +70,7 @@ void Worker::handle(InflightSet::Reservation job, TransitionLane& lane,
     finish(task, std::get<ResultCode>(result));
   }
 }
+
 void TransitionLane::submit(Worker& sender, Worker::Task&& task, Worker::Claim claim,
                             const std::stop_token& stop) {
   Item item{std::move(task), claim, shared_.clock.steady_now()};
@@ -69,12 +78,14 @@ void TransitionLane::submit(Worker& sender, Worker::Task&& task, Worker::Claim c
     sender.finish(item.task, item.task.drop("transition_lane_canceled"));
   }
 }
+
 // BoundedQueue moves the item only on success. A refusal leaves it with the sender.
 bool TransitionLane::enqueue(Item& item, const std::stop_token& stop) {
   auto result = queue_.push(std::move(item), stop);
   publish();
   return result == PushStatus::kAccepted;
 }
+
 void TransitionLane::run(Worker& worker) {
   // Always drain. Even a canceled job owns a reservation and needs its log.
   for (;;) {

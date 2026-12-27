@@ -37,6 +37,7 @@ TEST(ObjectOid, KeepsTheWholeInstance) {
   EXPECT_EQ(max->ingress, UINT32_MAX);
   EXPECT_EQ(max->state.shard_version, UINT64_MAX);
 }
+
 TEST(ObjectOid, RejectsMissingFieldsAndNoncanonicalSuffixes) {
   EXPECT_FALSE(parse_control_oid("t."));
   EXPECT_FALSE(parse_control_oid("t"));

@@ -44,6 +44,7 @@ class Gate {
     }
     cv_.notify_all();
   }
+
   void wait() {
     std::unique_lock lock(mutex_);
     cv_.wait(lock, [this] { return open_; });
@@ -57,12 +58,15 @@ class Gate {
 
 struct RecordingClock final : Clock {
   explicit RecordingClock(WallTime start) : clock(start) {}
+
   FakeClock clock;
   mutable std::mutex mutex;
   std::chrono::nanoseconds total_sleep = 0ns;
 
   WallTime now() const override { return clock.now(); }
+
   SteadyTime steady_now() const override { return clock.steady_now(); }
+
   bool sleep_for(std::chrono::nanoseconds duration, std::stop_token stop) override {
     if (stop.stop_requested()) {
       return false;
@@ -74,6 +78,7 @@ struct RecordingClock final : Clock {
     clock.advance(duration);
     return true;
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
@@ -83,19 +88,23 @@ struct RecordingClock final : Clock {
 
 struct BlockingSleepClock final : Clock {
   explicit BlockingSleepClock(WallTime start) : clock(start) {}
+
   FakeClock clock;
   std::latch entered{1};
   std::mutex mutex;
   std::condition_variable_any cv;
 
   WallTime now() const override { return clock.now(); }
+
   SteadyTime steady_now() const override { return clock.steady_now(); }
+
   bool sleep_for(std::chrono::nanoseconds /*duration*/, std::stop_token stop) override {
     entered.count_down();
     std::unique_lock lock(mutex);
     cv.wait(lock, stop, [] { return false; });
     return false;
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {

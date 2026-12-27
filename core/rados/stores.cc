@@ -112,6 +112,7 @@ template <class Interface>
 class Listed : public Interface {
  public:
   explicit Listed(Context context) : ctx_(std::move(context)) {}
+
   Result<void> list_objects(const ObjectVisitor& visit, std::stop_token stop) override {
     if (stop.stop_requested()) {
       return fail(ErrorKind::kCancelled, "listing stopped");
@@ -151,6 +152,7 @@ template <class Interface, class P>
 class Paged : public Listed<Interface> {
  public:
   using Listed<Interface>::Listed;
+
   Result<P> read_page(View oid, View after, std::size_t max) override {
     P page;
     Buffers values;
@@ -193,6 +195,7 @@ template <class Interface>
 class Values : public Paged<Interface, Page<KeyValue>> {
  public:
   using Paged<Interface, Page<KeyValue>>::Paged;
+
   Result<void> compare_and_delete(View oid, View key, View expected) override {
     if (expected.empty()) {
       return fail(ErrorKind::kInvalid, "empty delete comparison");
@@ -209,6 +212,7 @@ class Values : public Paged<Interface, Page<KeyValue>> {
 class State final : public Values<StateStore> {
  public:
   using Values::Values;
+
   Result<std::optional<std::string>> read(View oid, View key) override {
     auto fields = ctx_.read(oid, {std::string(key)});
     if (!fields && fields.error().kind != ErrorKind::kNotFound) {
@@ -219,6 +223,7 @@ class State final : public Values<StateStore> {
     }
     return std::optional<std::string>(fields->begin()->second);
   }
+
   Result<void> compare_and_swap(View oid, View key, View expected, View desired) override {
     if (desired.empty()) {
       return fail(ErrorKind::kInvalid, "empty desired state");
@@ -242,9 +247,11 @@ struct CounterSlot {
   std::conditional_t<std::is_same_v<Operation, Write>, std::nullptr_t, Buffers> values{};
   int status = 0;
   Operation op;
+
   struct Release {
     void operator()(librados::AioCompletion* completion) const { completion->release(); }
   };
+
   std::unique_ptr<librados::AioCompletion, Release> completion;
   int submitted = -EINVAL;
 
@@ -253,6 +260,7 @@ struct CounterSlot {
   CounterSlot& operator=(const CounterSlot&) = delete;
   CounterSlot(CounterSlot&&) = delete;
   CounterSlot& operator=(CounterSlot&&) = delete;
+
   ~CounterSlot() { wait(); }
 
   void wait() {
@@ -279,6 +287,7 @@ struct CounterSlot {
 class Counter final : public Values<CounterStore> {
  public:
   using Values::Values;
+
   std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
                                                     View key) override {
     std::vector<CounterSlot<Write>> slots(items.size());
@@ -312,6 +321,7 @@ class Counter final : public Values<CounterStore> {
     }
     return results;
   }
+
   std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
     std::vector<CounterSlot<librados::ObjectReadOperation>> slots(oids.size());
     const std::set<std::string> keys{std::string(key)};
@@ -331,6 +341,7 @@ class Counter final : public Values<CounterStore> {
     }
     return results;
   }
+
   Result<Fields> read(View oid, std::span<const std::string> keys) override {
     if (oid.contains('\0')) {
       return fail(ErrorKind::kPermanent, "NUL in object name");
@@ -344,6 +355,7 @@ class Counter final : public Values<CounterStore> {
     }
     return fields;
   }
+
   Result<void> compare_and_swap(View oid, std::span<const Update> updates) override {
     if (updates.empty()) {
       return fail(ErrorKind::kInvalid, "no updates");
@@ -365,6 +377,7 @@ class Counter final : public Values<CounterStore> {
 class Schedule final : public Paged<ScheduleStore, VersionedKeyPage> {
  public:
   using Paged::Paged;
+
   Result<bool> has_key(View oid, View key) override {
     auto fields = ctx_.read(oid, {std::string(key)});
     if (!fields && fields.error().kind != ErrorKind::kNotFound) {
@@ -372,6 +385,7 @@ class Schedule final : public Paged<ScheduleStore, VersionedKeyPage> {
     }
     return fields && !fields->empty();
   }
+
   Result<void> insert(View oid, std::span<const std::string> keys) override {
     if (oid.contains('\0')) {
       return fail(ErrorKind::kPermanent, "NUL in object name");
@@ -388,12 +402,14 @@ class Schedule final : public Paged<ScheduleStore, VersionedKeyPage> {
     set(op, fields);
     return ctx_.write(oid, op);
   }
+
   Result<void> remove_key(View oid, View key) override {
     Write op;
     op.assert_exists();
     op.omap_rm_keys({std::string(key)});
     return ignore_missing(ctx_.write(oid, op));
   }
+
   Result<void> remove_object_if_version(View oid, std::uint64_t version) override {
     if (version == 0) {
       return fail(ErrorKind::kInvalid, "missing schedule version");
@@ -417,6 +433,7 @@ std::string oid_for(const BucketId& bucket) { return control_oid(bucket.tenant, 
 class Control final : public Listed<ControlStore> {
  public:
   using Listed::Listed;
+
   Result<BucketControl> read(const BucketId& bucket) override {
     const std::set<std::string> keys(kControlFields.begin(), kControlFields.end());
     auto fields = ctx_.read(oid_for(bucket), keys);
@@ -450,6 +467,7 @@ class Control final : public Listed<ControlStore> {
     }
     return mark(bucket, kControlStatusActive, kControlStatusDeleted, day);
   }
+
   Result<void> mark_purged(const BucketId& bucket) override {
     return mark(bucket, kControlStatusDeleted, kControlStatusPurged, std::nullopt);
   }
@@ -472,6 +490,7 @@ class Control final : public Listed<ControlStore> {
 class Mode final : public ModeStore {
  public:
   explicit Mode(Context context) : ctx_(std::move(context)) {}
+
   Result<std::int64_t> read_day_seconds() override {
     auto fields = ctx_.read(kModeOid, {std::string(kModeKeyDaySeconds)});
     if (!fields) {
@@ -482,6 +501,7 @@ class Mode final : public ModeStore {
     }
     return parse_day_seconds((*fields)[std::string(kModeKeyDaySeconds)]);
   }
+
   Result<void> write_day_seconds(std::int64_t seconds) override {
     if (seconds < kMinDaySeconds || seconds > kMaxDaySeconds) {
       return fail(ErrorKind::kInvalid, "invalid day length");
@@ -555,15 +575,19 @@ Result<RadosCluster> RadosCluster::connect(const RadosOptions& options) {
 Result<std::unique_ptr<StateStore>> RadosCluster::state(std::int64_t seconds) const {
   return connection_->open<StateStore, State>(connection_->options.state_pool, seconds);
 }
+
 Result<std::unique_ptr<CounterStore>> RadosCluster::counter(std::int64_t seconds) const {
   return connection_->open<CounterStore, Counter>(connection_->options.counter_pool, seconds);
 }
+
 Result<std::unique_ptr<ScheduleStore>> RadosCluster::schedule(std::int64_t seconds) const {
   return connection_->open<ScheduleStore, Schedule>(connection_->options.schedule_pool, seconds);
 }
+
 Result<std::unique_ptr<ControlStore>> RadosCluster::control(std::int64_t seconds) const {
   return connection_->open<ControlStore, Control>(connection_->options.control_pool, seconds);
 }
+
 Result<std::unique_ptr<ModeStore>> RadosCluster::mode() const {
   return connection_->open<ModeStore, Mode>(connection_->options.state_pool, std::nullopt);
 }

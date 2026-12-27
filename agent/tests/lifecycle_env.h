@@ -39,6 +39,7 @@ using namespace std::chrono_literals;
 class ControlledClock final : public Clock {
  public:
   explicit ControlledClock(WallTime start) : wall_(start) {}
+
   ControlledClock(const ControlledClock&) = delete;
   ControlledClock& operator=(const ControlledClock&) = delete;
   ControlledClock(ControlledClock&&) = delete;
@@ -49,10 +50,12 @@ class ControlledClock final : public Clock {
     const std::scoped_lock lock(mutex_);
     return wall_;
   }
+
   SteadyTime steady_now() const override {
     const std::scoped_lock lock(mutex_);
     return steady_;
   }
+
   bool sleep_for(std::chrono::nanoseconds duration, std::stop_token stop) override {
     if (stop.stop_requested()) {
       return false;
@@ -67,6 +70,7 @@ class ControlledClock final : public Clock {
     (void)wait_until(lock, cv, target, stop, [] { return false; });
     return !stop.stop_requested() && steady_now() >= target;
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
@@ -78,6 +82,7 @@ class ControlledClock final : public Clock {
     }
     return ready();
   }
+
   void advance(std::chrono::nanoseconds duration) {
     const std::scoped_lock lock(mutex_);
     wall_ += duration;
@@ -87,6 +92,7 @@ class ControlledClock final : public Clock {
       cv->notify_all();
     }
   }
+
   std::size_t waiter_count() const {
     const std::scoped_lock lock(mutex_);
     return waiters_.size();
@@ -96,14 +102,17 @@ class ControlledClock final : public Clock {
   struct WaiterGuard {
     ControlledClock& clock;
     std::condition_variable_any* cv;
+
     WaiterGuard(ControlledClock& c, std::condition_variable_any* cond) : clock(c), cv(cond) {
       const std::scoped_lock lock(clock.mutex_);
       clock.waiters_.push_back(cv);
     }
+
     WaiterGuard(const WaiterGuard&) = delete;
     WaiterGuard& operator=(const WaiterGuard&) = delete;
     WaiterGuard(WaiterGuard&&) = delete;
     WaiterGuard& operator=(WaiterGuard&&) = delete;
+
     ~WaiterGuard() {
       const std::scoped_lock lock(clock.mutex_);
       std::erase(clock.waiters_, cv);
@@ -122,6 +131,7 @@ class SafeBuffer final : public std::streambuf {
     const std::scoped_lock lock(mutex_);
     return data_;
   }
+
   std::vector<nlohmann::json> parse_lines() const {
     const auto text = str();
     std::vector<nlohmann::json> out;
@@ -143,6 +153,7 @@ class SafeBuffer final : public std::streambuf {
     }
     return ch;
   }
+
   std::streamsize xsputn(const char* s, std::streamsize count) override {
     const std::scoped_lock lock(mutex_);
     data_.append(s, static_cast<std::size_t>(count));
@@ -171,6 +182,7 @@ struct FakeTransition final : TransitionClient {
     }
     return TransitionResponse{TransitionOutcome::kDiscovered, 0, object, 0, req.job_id, {}};
   }
+
   Result<TransitionResponse> transition(const TransitionRequest& req, std::chrono::nanoseconds,
                                         std::stop_token stop) override {
     ++moves;

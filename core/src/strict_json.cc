@@ -18,6 +18,7 @@ namespace tiering {
 
 Result<nlohmann::json> parse_strict_json(std::string_view text, bool allow_null) {
   using Event = nlohmann::json::parse_event_t;
+
   struct Frame {
     bool is_object = false;
     bool has_key = false;
@@ -25,6 +26,7 @@ Result<nlohmann::json> parse_strict_json(std::string_view text, bool allow_null)
     std::set<std::string> keys;
     std::size_t index = 0;
   };
+
   std::vector<Frame> stack;
   std::string problem;
 

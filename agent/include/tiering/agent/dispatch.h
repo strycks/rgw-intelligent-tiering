@@ -21,6 +21,7 @@ class Limiter {
  public:
   Limiter(int rate, Clock& clock)
       : clock_(clock), rate_(rate), tokens_(rate), last_(clock.steady_now()) {}
+
   WaitResult wait(const std::stop_token& stop = {});
 
  private:
@@ -74,6 +75,7 @@ class Holdoff {
     int failures = 0;
     SteadyTime until{};
   };
+
   std::size_t capacity_;
   Backoff backoff_;
   Clock& clock_;

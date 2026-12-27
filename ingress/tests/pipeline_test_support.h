@@ -50,6 +50,7 @@ class ShortTempDir {
     }
     path_ = created;
   }
+
   ~ShortTempDir() {
     if (!path_.empty()) {
       std::filesystem::remove_all(path_);
@@ -137,6 +138,7 @@ class FakeSink final : public BatchSink {
   }
 
   std::size_t calls() const noexcept { return calls_.load(); }
+
   std::uint64_t flushed_delta() const noexcept { return flushed_delta_.load(); }
 
  private:

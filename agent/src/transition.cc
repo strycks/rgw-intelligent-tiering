@@ -16,6 +16,7 @@
 
 namespace tiering::agent {
 using Outcome = TransitionOutcome;
+
 Worker::Evaluation Worker::resume(Task& t, const ObjectSnapshot& object) {
   const auto& policy = shared_.config.policy;
   int want = tier_of(policy, t.log.target);
@@ -28,6 +29,7 @@ Worker::Evaluation Worker::resume(Task& t, const ObjectSnapshot& object) {
   }
   return Claim{object.mtime_ns, want, hint};
 }
+
 Worker::ResultCode Worker::execute(Task& t, const Claim& claim, const std::stop_token& stop) {
   if (stop.stop_requested()) {
     return t.drop("transition_lane_canceled");

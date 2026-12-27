@@ -27,11 +27,13 @@ namespace tiering::algo::cli {
 std::unexpected<Error> context(std::string_view prefix, const Error& error) {
   return fail(error.kind, std::string(prefix) + ": " + error.message, error.code);
 }
+
 std::string quote(const std::string& text) {
   std::string out;
   go_json_append_string(out, text, false);
   return out;
 }
+
 Result<void> write_text(const Path& path, std::string_view text, mode_t mode) {
   return artifact_detail::write_file_atomic(path, text, {}, mode);
 }

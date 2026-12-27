@@ -37,6 +37,7 @@ Worker::ResultCode Worker::mark_deleted(Task& t) {
   }
   return schedule(t);
 }
+
 Worker::ResultCode Worker::tombstone(Task& t) {
   t.log.path = "tombstone";
   auto next = gc_day(t.log.today, t.job().inflight_key(), shared_.config.gc_after_days,
@@ -50,6 +51,7 @@ Worker::ResultCode Worker::tombstone(Task& t) {
   t.log.score_after = 0;
   return save(t, {t.state.generation + 1, 0, t.log.today, *next, t.total, true, std::nullopt});
 }
+
 Worker::ResultCode Worker::gc_wait(Task& t) {
   t.log.path = "gc_wait";
   if (!insert(t, t.state.next_eval_day)) {
@@ -58,6 +60,7 @@ Worker::ResultCode Worker::gc_wait(Task& t) {
   t.log.next_eval_day = t.state.next_eval_day;
   return schedule(t);
 }
+
 Worker::ResultCode Worker::collect(Task& t, const Snapshot& snap) {
   t.log.path = "gc";
   std::vector<CounterStore::Deletion> items;

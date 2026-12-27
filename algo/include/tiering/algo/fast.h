@@ -20,6 +20,7 @@ namespace tiering::algo::fast {
 class Neumaier {
  public:
   void add(double value);
+
   double value() const { return sum_ + correction_; }
 
  private:
@@ -42,6 +43,7 @@ struct Record {
   std::int32_t obj_index;
   std::int64_t day;
 };
+
 struct TransitionRecord {
   int from_tier_idx;
   double score_prev, score_cur;
@@ -49,19 +51,23 @@ struct TransitionRecord {
   std::int32_t obj_index;
   std::int64_t day;
 };
+
 struct ReplayWindow {
   std::vector<Record> records;
   std::vector<TransitionRecord> transitions;
 };
+
 struct Replay {
   ReplayWindow train, test;
 };
+
 Replay replay_object_alpha(const Object& object, double alpha, Windows windows,
                            std::int64_t minimum);
 
 struct Evaluation {
   WindowMetrics train, test;
 };
+
 Result<Evaluation> evaluate(const Dataset& data, const CostModel& model,
                             std::span<const std::string> tiers, std::size_t initial, double alpha,
                             std::span<const double> theta, std::int64_t minimum, Windows windows);
@@ -102,6 +108,7 @@ struct AlphaTables {
   std::int64_t minimum;
   std::vector<double> grid;
 };
+
 Result<AlphaTables> build_alpha_tables(const Dataset& data, const CostModel& model,
                                        std::span<const std::string> tiers, std::size_t initial,
                                        double alpha, std::span<const double> grid,
@@ -116,6 +123,7 @@ struct DescentResult {
   std::vector<CandidateA> candidates;
   CDStats stats;
 };
+
 Result<DescentResult> coordinate_descent(const AlphaTables& tables, CDConfig config,
                                          std::span<const std::size_t> base,
                                          const ResolvedObjective& objective);

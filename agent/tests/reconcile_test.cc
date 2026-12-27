@@ -26,6 +26,7 @@
 
 namespace tiering::agent::test {
 using namespace std::chrono_literals;
+
 TEST(Reconcile, HintsOnlyUnevaluatedTotals) {
   ReconcileEnv e;
   e.active();
@@ -107,8 +108,10 @@ TEST(Reconcile, MergesPagesInKeyOrderAndChargesEachAccess) {
 // The ordinary fake starts strictly after "", so inject the initial empty key once.
 struct EmptyFirstPage final : CounterStore {
   explicit EmptyFirstPage(CounterStore& store) : base(store) {}
+
   CounterStore& base;
   bool first = true;
+
   Result<Page<KeyValue>> read_page(std::string_view oid, std::string_view after,
                                    std::size_t size) override {
     if (oid == ".b.0.1.0" && first) {
@@ -119,31 +122,38 @@ struct EmptyFirstPage final : CounterStore {
     }
     return base.read_page(oid, after, size);
   }
+
   Result<void> list_objects(const ObjectVisitor& visit, std::stop_token stop) override {
     return base.list_objects(visit, std::move(stop));
   }
+
   std::vector<ReadResult> read_each(std::span<const std::string>, std::string_view) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<std::map<std::string, std::string>> read(std::string_view,
                                                   std::span<const std::string>) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> compare_and_swap(std::string_view, std::span<const Update>) override {
     ADD_FAILURE();
     return {};
   }
+
   std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion>,
                                                     std::string_view) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> compare_and_delete(std::string_view, std::string_view, std::string_view) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> remove_object(std::string_view) override {
     ADD_FAILURE();
     return {};

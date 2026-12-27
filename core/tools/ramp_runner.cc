@@ -21,6 +21,7 @@ namespace tiering::tools {
 namespace {
 using namespace std::chrono_literals;
 using Outcome = TransitionOutcome;
+
 bool retryable(Outcome outcome) {
   switch (outcome) {
     case Outcome::kBusy:

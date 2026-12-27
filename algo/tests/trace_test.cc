@@ -81,6 +81,7 @@ TEST(Trace, RejectsHeaderShaAndLimitErrorsWithLineNumbers) {
     bool empty_file;
     std::string expect_prefix;
   };
+
   const std::vector<Case> cases = {
       {"header_missing_col",
        "object_id,class,y_0",
@@ -172,6 +173,7 @@ TEST(Trace, RejectsRowValidationErrorsWithLineNumbers) {
     std::int64_t n_objects;
     std::string expect_prefix;
   };
+
   const std::vector<Case> cases = {
       {"no_data_rows", {}, 1, "line 2: no data rows"},
       {"empty_line", {""}, 1, "line 2: unexpected empty line"},

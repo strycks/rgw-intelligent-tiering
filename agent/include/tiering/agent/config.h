@@ -67,49 +67,65 @@ struct Config {
   std::chrono::milliseconds transition_dial_timeout() const noexcept {
     return std::chrono::milliseconds(transition_dial_timeout_ms);
   }
+
   std::chrono::milliseconds discover_rpc_timeout() const noexcept {
     return std::chrono::milliseconds(discover_rpc_timeout_ms);
   }
+
   std::chrono::milliseconds transition_rpc_timeout() const noexcept {
     return std::chrono::milliseconds(transition_rpc_timeout_ms);
   }
+
   std::chrono::milliseconds lease() const noexcept { return std::chrono::milliseconds(lease_ms); }
+
   std::chrono::milliseconds transition_requeue_delay() const noexcept {
     return std::chrono::milliseconds(transition_requeue_delay_ms);
   }
+
   std::chrono::milliseconds retry_base() const noexcept {
     return std::chrono::milliseconds(retry_base_ms);
   }
+
   std::chrono::milliseconds retry_max() const noexcept {
     return std::chrono::milliseconds(retry_max_ms);
   }
+
   std::chrono::milliseconds scheduler_tick() const noexcept {
     return std::chrono::milliseconds(scheduler_tick_ms);
   }
+
   std::chrono::milliseconds scheduler_relist_interval() const noexcept {
     return std::chrono::milliseconds(scheduler_relist_interval_ms);
   }
+
   std::chrono::milliseconds close_grace() const noexcept {
     return std::chrono::milliseconds(close_grace_ms);
   }
+
   std::chrono::milliseconds metrics_interval() const noexcept {
     return std::chrono::milliseconds(metrics_interval_ms);
   }
+
   std::chrono::milliseconds shutdown_grace() const noexcept {
     return std::chrono::milliseconds(shutdown_grace_ms);
   }
+
   std::chrono::milliseconds transitiond_breaker_open_base() const noexcept {
     return std::chrono::milliseconds(transitiond_breaker_open_base_ms);
   }
+
   std::chrono::milliseconds transitiond_breaker_open_max() const noexcept {
     return std::chrono::milliseconds(transitiond_breaker_open_max_ms);
   }
+
   std::chrono::milliseconds holdoff_base() const noexcept {
     return std::chrono::milliseconds(holdoff_base_ms);
   }
+
   std::chrono::milliseconds holdoff_max() const noexcept {
     return std::chrono::milliseconds(holdoff_max_ms);
   }
+
   std::chrono::milliseconds drop_log_interval() const noexcept {
     return std::chrono::milliseconds(drop_log_interval_ms);
   }

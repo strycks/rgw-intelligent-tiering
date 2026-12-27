@@ -318,6 +318,7 @@ Result<Config> load(const std::filesystem::path& path, bool mode) {
 }  // namespace
 
 Result<Config> load_config(const std::filesystem::path& path) { return load(path, false); }
+
 Result<Config> load_mode_config(const std::filesystem::path& path) { return load(path, true); }
 
 Result<void> validate_day_seconds(const Config& c, std::int64_t day_seconds) {

@@ -68,26 +68,34 @@ TEST_F(ControlCacheTest, InvalidatesAfterSuccessAndFailure) {
 struct InterleavedRead final : ControlStore {
   ControlStore& store;
   std::function<void()> after;
+
   explicit InterleavedRead(ControlStore& source) : store(source) {}
+
   Result<BucketControl> read(const BucketId& id) override {
     auto record = store.read(id);
     after();
     return record;
   }
+
   Result<void> list_objects(const ObjectVisitor& visit, std::stop_token stop) override {
     return store.list_objects(visit, stop);
   }
+
   Result<void> create(const BucketId& id, const BucketControl& value) override {
     return store.create(id, value);
   }
+
   Result<void> rename(const BucketId& id, std::string_view name) override {
     return store.rename(id, name);
   }
+
   Result<void> mark_deleted(const BucketId& id, std::int64_t day) override {
     return store.mark_deleted(id, day);
   }
+
   Result<void> mark_purged(const BucketId& id) override { return store.mark_purged(id); }
 };
+
 TEST_F(ControlCacheTest, NeverPublishesInvalidatedRead) {
   auto first = pools.control();
   auto second = pools.control();
@@ -101,6 +109,7 @@ TEST_F(ControlCacheTest, NeverPublishesInvalidatedRead) {
   EXPECT_EQ(cache.get(*second, bucket), *current);
   EXPECT_EQ(second->faults.calls(FakeOp::Read), 1U);
 }
+
 TEST_F(ControlCacheTest, ReturnsNewerCachedRecord) {
   auto first = pools.control();
   auto second = pools.control();
@@ -114,6 +123,7 @@ TEST_F(ControlCacheTest, ReturnsNewerCachedRecord) {
   ASSERT_TRUE(result);
   EXPECT_EQ(result->deleted_day, 100);
 }
+
 TEST_F(ControlCacheTest, UnrelatedInvalidationDoesNotPreventCaching) {
   auto store = pools.control();
   ASSERT_TRUE(store->create(bucket, active));

@@ -56,21 +56,26 @@ struct WorkerHooks {
 };
 
 class TransitionLane;
+
 class Worker {
   friend class TransitionLane;
 
  public:
   Worker(WorkerShared& shared, WorkerResources resources, WorkerHooks hooks = {})
       : shared_(shared), stores_(std::move(resources)), hooks_(std::move(hooks)) {}
+
   void handle(InflightSet::Reservation job, TransitionLane& lane, const std::stop_token& stop = {});
   JobLog process(InflightSet::Reservation job, const std::stop_token& stop = {});
 
  private:
   enum class ResultCode { Committed, Deferred, Conflict, Dropped };
+
   struct Task {
     explicit Task(InflightSet::Reservation reservation, SteadyTime start_time);
     InflightSet::Reservation held;
+
     const Job& job() const { return held.job(); }
+
     SteadyTime start;
     JobLog log;
     std::string oid;
@@ -83,11 +88,13 @@ class Worker {
     std::optional<std::uint64_t> lease;
     ResultCode drop(std::string reason);
   };
+
   struct Claim {
     std::uint64_t mtime;
     int want;
     bool hint;
   };
+
   using Evaluation = std::variant<ResultCode, Claim>;
   Evaluation resume(Task& t, const ObjectSnapshot& object);
   ResultCode execute(Task& t, const Claim& claim, const std::stop_token& stop);

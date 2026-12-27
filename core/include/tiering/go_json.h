@@ -23,19 +23,31 @@ struct GoJson {
   Storage value = nullptr;
 
   GoJson() = default;
+
   GoJson(std::nullptr_t) : value(nullptr) {}
+
   GoJson(bool v) : value(v) {}
+
   GoJson(std::int64_t v) : value(v) {}
+
   GoJson(std::uint64_t v) : value(v) {}
+
   GoJson(int v) : value(static_cast<std::int64_t>(v)) {}
+
   GoJson(double v) : value(v) {}
+
   GoJson(std::string v) : value(std::move(v)) {}
+
   GoJson(std::string_view v) : value(std::string(v)) {}
+
   GoJson(const char* v) : value(std::string(v)) {}
+
   GoJson(Array v) : value(std::move(v)) {}
+
   GoJson(Object v) : value(std::move(v)) {}
 
   static GoJson array(Array items) { return GoJson(std::move(items)); }
+
   static GoJson object(Object fields) { return GoJson(std::move(fields)); }
 };
 

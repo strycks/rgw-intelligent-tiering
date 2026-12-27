@@ -64,6 +64,7 @@ struct Receiver {
   Receiver& operator=(const Receiver&) = delete;
   Receiver(Receiver&&) = delete;
   Receiver& operator=(Receiver&&) = delete;
+
   ~Receiver() {
     close(fd);
     if (!path.empty()) {

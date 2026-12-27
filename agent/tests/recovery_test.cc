@@ -55,6 +55,7 @@ void prepare(Env& e, const std::string& path) {
     e.client.answer(Out::kNotFound, -2);
   }
 }
+
 auto contents(Env& e, FakePool pool) {
   std::map<std::string, std::string> values;
   for (const auto& oid : e.pools.names(pool)) {
@@ -65,6 +66,7 @@ auto contents(Env& e, FakePool pool) {
   }
   return values;
 }
+
 void check_crashes(const std::string& path) {
   SCOPED_TRACE(path);
   Env clean;
@@ -118,6 +120,7 @@ void check_crashes(const std::string& path) {
     EXPECT_EQ(e.pools.control()->read(e.j.bucket), clean.pools.control()->read(e.j.bucket).value());
   }
 }
+
 TEST(Recovery, RestartsAfterEachStoreWrite) {
   for (const auto* path : {"no_data", "bucket_deleted", "recalc", "k0", "gc_wait", "gc",
                            "tombstone", "transition", "resume"}) {

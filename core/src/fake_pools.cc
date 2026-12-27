@@ -227,6 +227,7 @@ template <class Interface, FakePool Pool>
 class Values : public Paged<Interface, Pool, Page<KeyValue>> {
  public:
   using Paged<Interface, Pool, Page<KeyValue>>::Paged;
+
   Result<void> compare_and_delete(View oid, View key, View expected) override {
     if (expected.empty()) {
       return fail(ErrorKind::kInvalid, "empty delete comparison");
@@ -247,6 +248,7 @@ class Values : public Paged<Interface, Pool, Page<KeyValue>> {
 class State final : public Values<StateStore, FakePool::State> {
  public:
   using Values::Values;
+
   Result<std::optional<std::string>> read(View oid, View key) override {
     return query<std::optional<std::string>>({FakeOp::Read, oid, key},
                                              [&](const Object& object) { return object.get(key); });
@@ -273,6 +275,7 @@ class Counter final : public Values<CounterStore, FakePool::Counter> {
  public:
   using Values::Values;
   using Fields = std::map<std::string, std::string>;
+
   std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
                                                     View key) override {
     std::vector<Result<void>> results;
@@ -282,6 +285,7 @@ class Counter final : public Values<CounterStore, FakePool::Counter> {
     }
     return results;
   }
+
   std::vector<ReadResult> read_each(std::span<const std::string> oids, View key) override {
     std::vector<ReadResult> results;
     results.reserve(oids.size());
@@ -298,6 +302,7 @@ class Counter final : public Values<CounterStore, FakePool::Counter> {
     }
     return results;
   }
+
   Result<Fields> read(View oid, std::span<const std::string> keys) override {
     if (oid.contains('\0')) {
       return fail(ErrorKind::kPermanent, "NUL in object name");
@@ -457,6 +462,7 @@ class Control final : public Listed<ControlStore, FakePool::Control> {
 class Mode final : public Store<ModeStore, FakePool::Mode> {
  public:
   using Store::Store;
+
   Result<std::int64_t> read_day_seconds() override {
     return query<std::int64_t>(
         {FakeOp::Read, kModeOid}, [](const Object& object) -> Result<std::int64_t> {
@@ -466,6 +472,7 @@ class Mode final : public Store<ModeStore, FakePool::Mode> {
           return parse_day_seconds(object.get(kModeKeyDaySeconds).value_or(""));
         });
   }
+
   Result<void> write_day_seconds(std::int64_t seconds) override {
     if (seconds < kMinDaySeconds || seconds > kMaxDaySeconds) {
       return fail(ErrorKind::kInvalid, "invalid day length");
@@ -480,15 +487,19 @@ class Mode final : public Store<ModeStore, FakePool::Mode> {
 }  // namespace
 
 std::unique_ptr<FakeStore<StateStore>> FakePools::state() { return std::make_unique<State>(data_); }
+
 std::unique_ptr<FakeStore<ScheduleStore>> FakePools::schedule() {
   return std::make_unique<Schedule>(data_);
 }
+
 std::unique_ptr<FakeStore<CounterStore>> FakePools::counter() {
   return std::make_unique<Counter>(data_);
 }
+
 std::unique_ptr<FakeStore<ControlStore>> FakePools::control() {
   return std::make_unique<Control>(data_);
 }
+
 std::unique_ptr<FakeStore<ModeStore>> FakePools::mode() { return std::make_unique<Mode>(data_); }
 
 }  // namespace tiering

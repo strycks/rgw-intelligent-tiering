@@ -65,13 +65,17 @@ Result<std::string> gunzip_sha256(const std::filesystem::path& path) {
   if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) {
     return fail(ErrorKind::kInvalid, "inflateInit2 failed");
   }
+
   struct Guard {
     z_stream* zs;
+
     explicit Guard(z_stream* stream) : zs(stream) {}
+
     Guard(const Guard&) = delete;
     Guard& operator=(const Guard&) = delete;
     Guard(Guard&&) = delete;
     Guard& operator=(Guard&&) = delete;
+
     ~Guard() { inflateEnd(zs); }
   } guard{&zs};
 
@@ -624,6 +628,7 @@ TEST(Gen, ValidatesConfigAndReportsWriteFaults) {
     std::string stage;
     int write_ordinal;
   };
+
   const auto loaded = load_generator_config(example_path("tiny.json"));
   ASSERT_TRUE(loaded.has_value());
   const std::vector<FaultCase> cases = {

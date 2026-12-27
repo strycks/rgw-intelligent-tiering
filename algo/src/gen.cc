@@ -164,6 +164,7 @@ class GzipStream {
  public:
   GzipStream(FileWriter& sink, std::string filename)
       : sink_(sink), filename_(std::move(filename)) {}
+
   GzipStream(const GzipStream&) = delete;
   GzipStream& operator=(const GzipStream&) = delete;
   GzipStream(GzipStream&&) = delete;

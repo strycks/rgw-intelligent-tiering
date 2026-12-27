@@ -90,10 +90,12 @@ class EmitGuard {
  public:
   EmitGuard(WorkerShared& shared, std::function<void(const JobLog&)> emitter)
       : shared_(shared), previous_(std::exchange(shared.emit, std::move(emitter))) {}
+
   EmitGuard(const EmitGuard&) = delete;
   EmitGuard& operator=(const EmitGuard&) = delete;
   EmitGuard(EmitGuard&&) = delete;
   EmitGuard& operator=(EmitGuard&&) = delete;
+
   ~EmitGuard() { shared_.emit = std::move(previous_); }
 
  private:
@@ -104,10 +106,12 @@ class EmitGuard {
 class WorkerPool {
  public:
   explicit WorkerPool(const LifecycleDeps& deps) : deps_(deps) {}
+
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
   WorkerPool(WorkerPool&&) = delete;
   WorkerPool& operator=(WorkerPool&&) = delete;
+
   ~WorkerPool() {
     stop_all();
     join();

@@ -15,6 +15,7 @@
 
 namespace tiering::agent {
 std::string timestamp(WallTime now);
+
 struct MetricsSnapshot {
   std::string ts;
   std::int64_t queue_len = 0;
@@ -73,6 +74,7 @@ struct JobLog {
   std::string drop_detail{};
   Result<std::string> line(WallTime now) const;
 };
+
 struct DiagLog {
   std::string ts{};
   std::string level{};
@@ -99,8 +101,10 @@ class DropLogLimiter {
  public:
   DropLogLimiter(std::int64_t interval_ms, std::uint64_t full_per_interval, Metrics& metrics)
       : interval_ms_(interval_ms), limit_(full_per_interval), metrics_(metrics) {}
+
   bool allow(const std::string& reason);
   std::vector<DropSummary> flush(WallTime now);
+
   std::int64_t interval_ms() const { return interval_ms_; }
 
  private:
@@ -115,6 +119,7 @@ class DropLogLimiter {
 class Logger {
  public:
   explicit Logger(std::ostream& out) : out_(out) {}
+
   Result<void> write(const Result<std::string>& line);
 
  private:

@@ -19,6 +19,7 @@
 #include "tiering/algo/config.h"
 #include "tiering/algo/fast.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 namespace {
 Result<std::int64_t> parse_day(const std::string& part) {
@@ -41,6 +42,7 @@ Result<std::int64_t> parse_day(const std::string& part) {
   }
   return value;
 }
+
 Result<void> check_opt(const Inputs& in, const OPTData& lower) {
   if (auto ok = check_category(lower.category, in.category, "opt.json"); !ok) {
     return ok;
@@ -70,6 +72,7 @@ Result<void> check_opt(const Inputs& in, const OPTData& lower) {
   return {};
 }
 }  // namespace
+
 Result<RecencyConfig> parse_recency(const tools::Flags& flags, const std::string& prefix) {
   const auto& days = flags.at(prefix + "idle-days").value;
   const auto error = "invalid --" + prefix + "idle-days";
@@ -134,6 +137,7 @@ Result<RecencyData> compute_recency(const Inputs& in, const OPTData& lower,
   }
   return result;
 }
+
 Result<void> recency(int argc, char** argv) {
   tools::Flags flags{{"experiment", {"", "path to experiment.json"}},
                      {"category", {"", "size category name"}},

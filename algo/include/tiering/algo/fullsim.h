@@ -136,14 +136,20 @@ struct DayAccessItem {
 class PreprocessedDataset {
  public:
   std::int64_t start_day() const noexcept { return start_day_; }
+
   std::int64_t n_days() const noexcept { return n_days_; }
+
   std::size_t n_objects() const noexcept { return n_objects_; }
+
   std::size_t size() const noexcept { return items_.size(); }
+
   std::size_t capacity() const noexcept { return items_.capacity(); }
+
   bool matches(const Dataset& ds) const noexcept {
     return n_objects_ == ds.objects.size() && start_day_ == ds.config.start_day &&
            n_days_ == ds.config.n_days;
   }
+
   std::span<const DayAccessItem> accesses_on(std::int64_t day) const noexcept {
     if (items_.empty() || day < start_day_) {
       return {};
@@ -181,6 +187,7 @@ class SimSchedule {
   void pop_due(std::int64_t today, std::vector<std::int32_t>& out);
 
   bool contains(std::int64_t day, std::int32_t obj_idx) const;
+
   bool empty() const noexcept { return buckets_.empty(); }
 
  private:

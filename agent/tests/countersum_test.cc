@@ -23,7 +23,9 @@
 namespace tiering::agent {
 namespace {
 constexpr std::array<std::uint32_t, 3> kIds{9, 4, 7};
+
 Job job() { return {1, {"t", "b"}, 2, 5, "key"}; }
+
 TEST(CounterSum, PreservesMissingAndRawValues) {
   FakePools pools;
   auto store = pools.counter();
@@ -49,6 +51,7 @@ TEST(CounterSum, PreservesMissingAndRawValues) {
   EXPECT_TRUE(empty->items.empty());
   EXPECT_EQ(empty->total, 0);
 }
+
 TEST(CounterSum, SeparatesInvalidOverflowAndStoreErrors) {
   FakePools pools;
   auto store = pools.counter();
@@ -84,6 +87,7 @@ struct ReverseReads final : CounterStore {
   using Fields = std::map<std::string, std::string>;
   std::array<ReadResult, 3> responses{};
   std::size_t pending = 0;
+
   std::vector<ReadResult> read_each(std::span<const std::string> oids,
                                     std::string_view key) override {
     EXPECT_EQ(key, "key");
@@ -96,36 +100,44 @@ struct ReverseReads final : CounterStore {
     }
     return slots;
   }
+
   Result<Fields> read(std::string_view, std::span<const std::string>) override {
     ADD_FAILURE();
     return Fields{};
   }
+
   Result<Page<KeyValue>> read_page(std::string_view, std::string_view, std::size_t) override {
     ADD_FAILURE();
     return Page<KeyValue>{};
   }
+
   Result<void> list_objects(const ObjectVisitor&, std::stop_token) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> compare_and_swap(std::string_view, std::span<const Update>) override {
     ADD_FAILURE();
     return {};
   }
+
   std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion>,
                                                     std::string_view) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> compare_and_delete(std::string_view, std::string_view, std::string_view) override {
     ADD_FAILURE();
     return {};
   }
+
   Result<void> remove_object(std::string_view) override {
     ADD_FAILURE();
     return {};
   }
 };
+
 TEST(CounterSum, UsesOneBatchAndRestoresIngressOrder) {
   ReverseReads store;
   store.responses = {std::nullopt, "5", "7"};
@@ -139,6 +151,7 @@ TEST(CounterSum, UsesOneBatchAndRestoresIngressOrder) {
     EXPECT_EQ(snap->items[i].raw, *store.responses[i]);
   }
 }
+
 TEST(CounterSum, FirstIngressProblemWinsDespiteReverseCompletion) {
   ReverseReads store;
   auto check = [&](SnapshotProblem problem, const std::string& oid) {

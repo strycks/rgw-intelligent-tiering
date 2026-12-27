@@ -21,11 +21,14 @@ class TempDir {
     }
     path_ = name;
   }
+
   TempDir(const TempDir&) = delete;
   TempDir& operator=(const TempDir&) = delete;
   TempDir(TempDir&&) = delete;
   TempDir& operator=(TempDir&&) = delete;
+
   ~TempDir() { std::filesystem::remove_all(path_); }
+
   const std::filesystem::path& path() const { return path_; }
 
  private:

@@ -38,6 +38,7 @@ std::string state_json(const TieringState& s) {
       go_json_dump(pending).value());
 }
 }  // namespace
+
 std::expected<std::string, InspectError> Inspector::inspect(const ObjectId& object,
                                                             std::span<const std::uint32_t> ids,
                                                             std::int64_t day_seconds,

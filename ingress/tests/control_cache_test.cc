@@ -342,6 +342,7 @@ struct WaitClock final : Clock {
   bool expire_on_wait = false;
 
   WallTime now() const override { return time.now(); }
+
   SteadyTime steady_now() const override {
     const auto sampled = time.steady_now();
     if (tick) {
@@ -349,9 +350,11 @@ struct WaitClock final : Clock {
     }
     return sampled;
   }
+
   bool sleep_for(std::chrono::nanoseconds duration, std::stop_token stop) override {
     return time.sleep_for(duration, stop);
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {

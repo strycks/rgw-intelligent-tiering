@@ -58,6 +58,7 @@ double Backoff::delay_ms(int& attempts) const {
 
 Breaker::Breaker(int failures, Backoff backoff, Clock& clock, Metrics& metrics)
     : threshold_(failures), backoff_(std::move(backoff)), clock_(clock), metrics_(metrics) {}
+
 std::chrono::nanoseconds Breaker::remaining() {
   const std::scoped_lock lock(mutex_);
   if (state_ != State::Open) {
@@ -71,7 +72,9 @@ std::chrono::nanoseconds Breaker::remaining() {
   metrics_.breaker_open = 0;
   return 0ns;
 }
+
 bool Breaker::is_open() { return remaining() > 0ns; }
+
 bool Breaker::wait_closed(const std::stop_token& stop) {
   while (true) {
     auto delay = remaining();
@@ -83,6 +86,7 @@ bool Breaker::wait_closed(const std::stop_token& stop) {
     }
   }
 }
+
 void Breaker::record_success() {
   if (threshold_ <= 0) {
     return;
@@ -93,6 +97,7 @@ void Breaker::record_success() {
   opens_ = 0;
   metrics_.breaker_open = 0;
 }
+
 void Breaker::record_failure() {
   const std::scoped_lock lock(mutex_);
   // Only a dispatcher can start probing. Old failures can arrive even after expiry.
@@ -113,11 +118,13 @@ void Breaker::record_failure() {
 
 Holdoff::Holdoff(std::size_t capacity, Backoff backoff, Clock& clock, Metrics& metrics)
     : capacity_(capacity), backoff_(std::move(backoff)), clock_(clock), metrics_(metrics) {}
+
 bool Holdoff::blocked(const std::string& key) {
   const std::scoped_lock lock(mutex_);
   auto it = entries_.find(key);
   return it != entries_.end() && clock_.steady_now() < it->second.until;
 }
+
 void Holdoff::fail(const std::string& key) {
   if (capacity_ == 0) {
     return;
@@ -144,12 +151,14 @@ void Holdoff::fail(const std::string& key) {
   entry.until = deadline_after(now, delay);
   metrics_.holdoff_entries = static_cast<std::int64_t>(entries_.size());
 }
+
 void Holdoff::clear(const std::string& key) {
   const std::scoped_lock lock(mutex_);
   if (entries_.erase(key) > 0) {
     metrics_.holdoff_entries = static_cast<std::int64_t>(entries_.size());
   }
 }
+
 std::size_t Holdoff::size() const {
   const std::scoped_lock lock(mutex_);
   return entries_.size();

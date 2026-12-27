@@ -43,6 +43,7 @@ class BatchSink {
  public:
   virtual ~BatchSink() = default;
   virtual Result<void> flush_batch(DeltaBatch& batch, std::stop_token stop) = 0;
+
   // Releases pending prepared-chunk gauge entries held while the worker was parked.
   virtual void release_prepared_chunks() {}
 };
@@ -133,6 +134,7 @@ class Manager {
 
   struct WorkerTracker {
     explicit WorkerTracker(std::size_t count) : remaining(count) {}
+
     void add(std::size_t count);
     void mark_done();
     bool wait_until(Clock& clock, SteadyTime deadline);

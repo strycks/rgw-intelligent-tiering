@@ -81,19 +81,25 @@ std::size_t trimmed_crlf_len(std::string_view s) noexcept {
 class ScopedFd {
  public:
   ScopedFd() = default;
+
   explicit ScopedFd(int fd) noexcept : fd_(fd) {}
+
   ScopedFd(const ScopedFd&) = delete;
   ScopedFd& operator=(const ScopedFd&) = delete;
+
   ScopedFd(ScopedFd&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+
   ScopedFd& operator=(ScopedFd&& other) noexcept {
     if (this != &other) {
       reset(std::exchange(other.fd_, -1));
     }
     return *this;
   }
+
   ~ScopedFd() { reset(-1); }
 
   int get() const noexcept { return fd_; }
+
   void reset(int fd) noexcept {
     if (fd_ >= 0) {
       ::close(fd_);

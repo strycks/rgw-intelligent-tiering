@@ -69,6 +69,7 @@ class Reaper {
 
  private:
   friend struct ReaperTestPeer;
+
   struct Item {
     std::string oid;
     std::uint64_t version = 0;
@@ -76,6 +77,7 @@ class Reaper {
 
   struct StopBridge {
     std::stop_source* target = nullptr;
+
     void operator()() const noexcept { target->request_stop(); }
   };
 

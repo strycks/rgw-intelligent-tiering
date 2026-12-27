@@ -32,10 +32,12 @@ namespace {
 class TempFileGuard {
  public:
   TempFileGuard(int fd, std::filesystem::path path) noexcept : fd_(fd), path_(std::move(path)) {}
+
   TempFileGuard(const TempFileGuard&) = delete;
   TempFileGuard& operator=(const TempFileGuard&) = delete;
   TempFileGuard(TempFileGuard&&) = delete;
   TempFileGuard& operator=(TempFileGuard&&) = delete;
+
   ~TempFileGuard() {
     if (fd_ >= 0) {
       ::close(fd_);
@@ -46,8 +48,11 @@ class TempFileGuard {
   }
 
   int fd() const noexcept { return fd_; }
+
   const std::filesystem::path& path() const noexcept { return path_; }
+
   void mark_closed() noexcept { fd_ = -1; }
+
   void release() noexcept { path_.clear(); }
 
  private:

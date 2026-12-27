@@ -20,11 +20,13 @@ inline constexpr std::size_t kRecvBufferSize = kAccessEventMaxPacketSize + 256;
 class ScopeExit {
  public:
   explicit ScopeExit(std::function<void()> fn) noexcept : fn_(std::move(fn)) {}
+
   ~ScopeExit() {
     if (fn_) {
       fn_();
     }
   }
+
   ScopeExit(const ScopeExit&) = delete;
   ScopeExit& operator=(const ScopeExit&) = delete;
   ScopeExit(ScopeExit&&) = delete;

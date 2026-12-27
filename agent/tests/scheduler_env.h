@@ -74,6 +74,7 @@ class Gate {
     }
     cv_.notify_all();
   }
+
   void wait() {
     std::unique_lock lock(mutex_);
     cv_.wait(lock, [this] { return open_; });
@@ -87,6 +88,7 @@ class Gate {
 
 struct CountingSleepClock final : Clock {
   explicit CountingSleepClock(WallTime start) : clock(start) {}
+
   FakeClock clock;
   mutable std::mutex mutex;
   std::chrono::nanoseconds total_sleep = 0ns;
@@ -94,7 +96,9 @@ struct CountingSleepClock final : Clock {
   std::function<bool(std::chrono::nanoseconds, const std::stop_token&)> on_sleep{};
 
   WallTime now() const override { return clock.now(); }
+
   SteadyTime steady_now() const override { return clock.steady_now(); }
+
   bool sleep_for(std::chrono::nanoseconds duration, std::stop_token stop) override {
     if (on_sleep) {
       return on_sleep(duration, stop);
@@ -110,6 +114,7 @@ struct CountingSleepClock final : Clock {
     clock.advance(duration);
     return true;
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
@@ -119,19 +124,23 @@ struct CountingSleepClock final : Clock {
 
 struct BlockingSleepClock final : Clock {
   explicit BlockingSleepClock(WallTime start) : clock(start) {}
+
   FakeClock clock;
   std::latch entered{1};
   std::mutex mutex;
   std::condition_variable_any cv;
 
   WallTime now() const override { return clock.now(); }
+
   SteadyTime steady_now() const override { return clock.steady_now(); }
+
   bool sleep_for(std::chrono::nanoseconds /*duration*/, std::stop_token stop) override {
     entered.count_down();
     std::unique_lock lock(mutex);
     cv.wait(lock, stop, [] { return false; });
     return false;
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
@@ -151,14 +160,20 @@ struct StubScheduleStore final : ScheduleStore {
     }
     return visit("1..b.0.0");
   }
+
   Result<VersionedKeyPage> read_page(std::string_view oid, std::string_view start_after,
                                      std::size_t max) override {
     return on_page(oid, start_after, max);
   }
+
   Result<bool> has_key(std::string_view, std::string_view) override { return false; }
+
   Result<void> insert(std::string_view, std::span<const std::string>) override { return {}; }
+
   Result<void> remove_key(std::string_view, std::string_view) override { return {}; }
+
   Result<void> remove_object(std::string_view) override { return {}; }
+
   Result<void> remove_object_if_version(std::string_view, std::uint64_t) override {
     ++remove_if_version_calls;
     return {};

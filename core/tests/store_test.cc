@@ -91,6 +91,7 @@ class Stores : public testing::TestWithParam<Backend> {
 #ifdef TIERING_HAVE_RADOS
   std::optional<librados::Rados> admin;
   std::string pool;
+
   void TearDown() override {
     if (admin && !pool.empty()) {
       EXPECT_EQ(admin->pool_delete(pool.c_str()), 0);

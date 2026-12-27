@@ -86,10 +86,12 @@ double cold_ratio_zero(const CandidateB& c) noexcept {
 template <typename ValueFn>
 std::vector<double> compute_ranks(std::span<const CandidateB> items, ValueFn value_fn) {
   const std::size_t n = items.size();
+
   struct Pair {
     std::size_t idx = 0;
     double val = 0.0;
   };
+
   std::vector<Pair> pairs(n);
   for (std::size_t i = 0; i < n; ++i) {
     pairs[i] = Pair{.idx = i, .val = value_fn(items[i])};

@@ -6,6 +6,7 @@
 #include "tiering/agent/job.h"
 #include "tiering/agent/worker.h"
 #include "tiering/rados_names.h"
+
 namespace tiering::agent::cli {
 int evaluate(const Context& ctx, WorkerResources stores) {
   Runtime runtime{ctx};

@@ -9,6 +9,7 @@
 #include "tiering/fake_pools.h"
 #include "tiering/tiering_state.h"
 #include "worker_env.h"
+
 namespace tiering::agent::test {
 TEST(GarbageCollection, RepairsTombstoneAfterInsertFailure) {
   Env e;
@@ -26,6 +27,7 @@ TEST(GarbageCollection, RepairsTombstoneAfterInsertFailure) {
   EXPECT_FALSE(e.has(99));
   EXPECT_EQ(e.client.discoveries, 1);
 }
+
 TEST(GarbageCollection, WaitsWhenEarlyOrManual) {
   for (bool manual : {true, false}) {
     Env e;
@@ -43,6 +45,7 @@ TEST(GarbageCollection, WaitsWhenEarlyOrManual) {
     EXPECT_EQ(e.client.discoveries, 0);
   }
 }
+
 TEST(GarbageCollection, DeletesExactSnapshotBeforeState) {
   for (int n : {1, 2, 3}) {
     Env e;
@@ -79,6 +82,7 @@ TEST(GarbageCollection, DeletesExactSnapshotBeforeState) {
     EXPECT_EQ(e.client.discoveries, 0);
   }
 }
+
 TEST(GarbageCollection, FirstIngressFailureWinsAndLaterDeletesStillCount) {
   for (bool unknown_first : {false, true}) {
     Env e;
@@ -109,6 +113,7 @@ TEST(GarbageCollection, FirstIngressFailureWinsAndLaterDeletesStillCount) {
     EXPECT_TRUE(e.has(99));
   }
 }
+
 TEST(GarbageCollection, ConcurrentChangeKeepsStateUnlessCounterIsGone) {
   for (int n : {1, 2, 3}) {
     for (bool removed : {false, true}) {
@@ -138,6 +143,7 @@ TEST(GarbageCollection, ConcurrentChangeKeepsStateUnlessCounterIsGone) {
     }
   }
 }
+
 TEST(GarbageCollection, ResolvesLostStateAndCounterDeletes) {
   for (bool state : {true, false}) {
     for (bool applied : {true, false}) {
@@ -167,6 +173,7 @@ TEST(GarbageCollection, ResolvesLostStateAndCounterDeletes) {
   EXPECT_EQ(e.metrics.rados_permanent, 1U);
   EXPECT_TRUE(e.raw());
 }
+
 TEST(GarbageCollection, RecoversAfterStateDeleteFails) {
   for (int n : {1, 2}) {
     Env e;
@@ -188,6 +195,7 @@ TEST(GarbageCollection, RecoversAfterStateDeleteFails) {
     EXPECT_FALSE(e.has(99));
   }
 }
+
 TEST(GarbageCollection, RepairsScheduleForRevivedWinner) {
   Env e;
   e.dead();
@@ -202,6 +210,7 @@ TEST(GarbageCollection, RepairsScheduleForRevivedWinner) {
   EXPECT_FALSE(e.has(99));
   EXPECT_FALSE(e.current().deleted);
 }
+
 TEST(GarbageCollection, DiscoversResetOrGrowingCounters) {
   for (int n : {3, 12}) {
     Env e;
@@ -225,6 +234,7 @@ TEST(GarbageCollection, DiscoversResetOrGrowingCounters) {
   EXPECT_EQ(e.current().last_cnt, 12);
   EXPECT_TRUE(e.has(101));
 }
+
 TEST(GarbageCollection, SkipsDeletedAndPurgedDataEvenOnManualJobs) {
   for (const std::string status : {"DELETED", "PURGED"}) {
     for (int day : {99, -1}) {
@@ -241,6 +251,7 @@ TEST(GarbageCollection, SkipsDeletedAndPurgedDataEvenOnManualJobs) {
     }
   }
 }
+
 TEST(GarbageCollection, MarksMissingBucketOnEvaluationResumeAndReset) {
   for (int mode : {0, 1, 2}) {
     Env e;
@@ -265,6 +276,7 @@ TEST(GarbageCollection, MarksMissingBucketOnEvaluationResumeAndReset) {
     EXPECT_EQ(e.pools.control()->read(e.j.bucket).value().reshard_status, "DELETED");
   }
 }
+
 TEST(GarbageCollection, VerifiesConflictAndUnknownBucketMarks) {
   for (auto kind : {ErrorKind::kConflict, ErrorKind::kUnknownOutcome, ErrorKind::kNotFound}) {
     for (bool applied : {true, false}) {

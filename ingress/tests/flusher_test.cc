@@ -125,18 +125,23 @@ TEST(Flusher, ScheduleExhaustedRecordsMissingAndKeepsCommittedCounter) {
 TEST(Flusher, InterruptedScheduleBackoffCountsExhaustionAfterCommit) {
   struct BackoffClock final : Clock {
     std::stop_source stop;
+
     WallTime now() const override { return kStart; }
+
     SteadyTime steady_now() const override { return {}; }
+
     bool sleep_for(std::chrono::nanoseconds, std::stop_token) override {
       stop.request_stop();
       return false;
     }
+
     bool wait_until(std::unique_lock<std::mutex>&, std::condition_variable_any&, SteadyTime,
                     std::stop_token, const std::function<bool()>&) override {
       ADD_FAILURE() << "unexpected wait";
       return false;
     }
   } clock;
+
   TestHarness h;
   Flusher fl(0, h.cfg, *h.control, *h.counter, *h.schedule, h.cache, h.metrics, clock, 1);
   h.schedule->faults.set_hook(FakeOp::Insert, [](std::size_t, const FakeCall&) {

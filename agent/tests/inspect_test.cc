@@ -23,14 +23,17 @@ struct Inspect : testing::Test {
   decltype(pools.state()) state = pools.state();
   decltype(pools.counter()) counter = pools.counter();
   decltype(pools.schedule()) schedule = pools.schedule();
+
   void SetUp() override {
     ASSERT_TRUE(control->create({"t", "b"}, BucketControl{"b", 0, 1, "ACTIVE", 1, {}}));
   }
+
   auto read() {
     return Inspector{*control, *state, *counter, *schedule, clock}.inspect(
         {{"t", "b"}, "k"}, std::array{1U, 2U}, 60, 15000);
   }
 };
+
 TEST_F(Inspect, ReportsEachFailedRead) {
   pools.set(FakePool::Schedule, "105.t.b.0.0", "k", "");
   auto check = [&](FakeFaults& faults, FakeOp op, const char* step) {
@@ -52,6 +55,7 @@ TEST_F(Inspect, ReportsEachFailedRead) {
   ASSERT_FALSE(result);
   EXPECT_EQ(result.error().step, "read_state");
 }
+
 TEST_F(Inspect, ReportsInvalidCounter) {
   pools.set(FakePool::Counter, "t.b.0.1.0", "k", "invalid");
   auto result = read();

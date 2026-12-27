@@ -16,10 +16,12 @@
 #include "tiering/error.h"
 #include "tiering/go_json.h"
 #include "tiering/transition_protocol.h"
+
 namespace tiering::tools {
 namespace {
 using namespace std::chrono;
 constexpr double kMiB = 1024 * 1024;
+
 Summary::Percentiles percentiles(std::vector<Duration>& samples) {
   if (samples.empty()) {
     return {};
@@ -30,6 +32,7 @@ Summary::Percentiles percentiles(std::vector<Duration>& samples) {
   };
   return {rank(50), rank(95), rank(99)};
 }
+
 GoJson counts(const std::map<std::string, int>& values) {
   GoJson::Object fields;
   for (const auto& [name, count] : values) {

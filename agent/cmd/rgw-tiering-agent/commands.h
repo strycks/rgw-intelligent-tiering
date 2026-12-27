@@ -20,6 +20,7 @@
 
 namespace tiering::agent::cli {
 enum class Command { Run, Once, Eval, Inspect, Reconcile, Get, Set };
+
 struct Options {
   Command command;
   ObjectId object{};
@@ -28,6 +29,7 @@ struct Options {
   bool dry = false;
   WorkerHooks hooks{};
 };
+
 struct Context {
   const Options& options;
   const Config& config;
@@ -39,6 +41,7 @@ struct Context {
   Result<std::unique_ptr<ScheduleStore>> schedule_store() const;
   Result<WorkerResources> stores() const;
 };
+
 int failure(std::string_view step, std::string_view message, int code = 1);
 int mode_error(const Error& error);
 int mode(ModeStore& store, const Config& config, std::optional<std::int64_t> day_seconds);

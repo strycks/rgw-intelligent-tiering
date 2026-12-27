@@ -106,11 +106,14 @@ TEST(Metrics, TracksCountersAndReplacesGauges) {
   EXPECT_EQ(s.schedule_reap_errors, 1U);
   EXPECT_EQ(s.schedule_reap_pending, 3);
 }
+
 TEST(Logs, FlushesEachLineAndRecoversAfterFailedFlush) {
   struct FailOnceBuffer final : std::stringbuf {
     int sync_calls = 0;
+
     int sync() override { return ++sync_calls == 1 ? -1 : 0; }
   };
+
   FailOnceBuffer buffer;
   std::ostream out(&buffer);
   Logger logger(out);
@@ -143,6 +146,7 @@ TEST(Logs, MatchesGoJobLine) {
       "etail\":\"\"}"
       "\n");
 }
+
 TEST(Logs, AppliesSeverityPrecedence) {
   JobLog j;
   EXPECT_EQ(job_log_level(j), "info");
@@ -163,6 +167,7 @@ TEST(Logs, AppliesSeverityPrecedence) {
     EXPECT_TRUE(line->contains(R"("level":"error")"));
   }
 }
+
 TEST(Logs, OrdersDiagnosticFields) {
   DiagLog d{"", "warn", "scheduler", "read_page", "1.tenant.b1.0.7", "", "test read error"};
   EXPECT_EQ(
@@ -170,6 +175,7 @@ TEST(Logs, OrdersDiagnosticFields) {
       R"({"ts":"1970-01-01T00:00:00Z","event":"diag","level":"warn","component":"scheduler","op":"read_page","oid":"1.tenant.b1.0.7","key_hex":"","error":"test read error"})"
       "\n");
 }
+
 TEST(Logs, LimitsPerReasonAndFlushesSorted) {
   Metrics metrics;
   DropLogLimiter limiter(100, 2, metrics);

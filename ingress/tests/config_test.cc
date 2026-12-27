@@ -29,6 +29,7 @@ class TempDir {
     }
     path_ = created;
   }
+
   ~TempDir() {
     if (!path_.empty()) {
       std::filesystem::remove_all(path_);
@@ -62,6 +63,7 @@ TEST(Config, ParsesValidAndRejectsInvalidIngressIds) {
       {"4294967295", 4294967295U},
       {"987654\n", 987654U},
   };
+
   for (const auto& tc : valid) {
     const auto got = parse_ingress_id(tc.input);
     ASSERT_TRUE(got.has_value()) << tc.input;

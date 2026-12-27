@@ -28,6 +28,7 @@
 namespace tiering::algo::cli {
 namespace {
 namespace fs = std::filesystem;
+
 Result<void> mkdirs(const Path& dir, std::string_view name) {
   if (auto ok = artifact_detail::mkdir_all(dir); !ok) {
     return fail(ErrorKind::kInvalid, std::format("create {}: {}", name, ok.error().message),
@@ -52,20 +53,24 @@ Result<void> generate(Experiment& exp, const Path& out) {
   if (!cfg) {
     return context("load gen config", cfg.error());
   }
+
   // The generator streams directly into its destination. Publish only closed
   // files.
   struct Staging {
     explicit Staging(Path dir) : path(std::move(dir)) {}
+
     Staging(const Staging&) = delete;
     Staging(Staging&&) = delete;
     Staging& operator=(const Staging&) = delete;
     Staging& operator=(Staging&&) = delete;
     Path path;
+
     ~Staging() {
       std::error_code ignored;
       fs::remove_all(path, ignored);
     }
   };
+
   const auto temp = dir / ".pending";
   std::error_code ec;
   if (!fs::create_directory(temp, ec)) {

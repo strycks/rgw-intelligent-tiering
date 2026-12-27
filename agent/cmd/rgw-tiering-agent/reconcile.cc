@@ -5,6 +5,7 @@
 
 #include "commands.h"
 #include "tiering/agent/worker.h"
+
 namespace tiering::agent::cli {
 int reconcile(const Context& ctx, WorkerResources& stores) {
   Reconciler rec{ctx.config,    ctx.ds,           ctx.ids,          ctx.clock,

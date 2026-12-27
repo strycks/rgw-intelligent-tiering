@@ -11,6 +11,7 @@ namespace tiering::agent {
 class PendingCache {
  public:
   explicit PendingCache(std::size_t capacity = 65536) : capacity_(capacity) {}
+
   std::optional<std::uint64_t> get(const std::string& key, std::uint64_t now_ms) {
     std::lock_guard lock(mutex_);
     auto it = leases_.find(key);

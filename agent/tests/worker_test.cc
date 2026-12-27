@@ -108,6 +108,7 @@ TEST(Worker, RepairsSameDayScheduleAndMovesNewAccessHint) {
     EXPECT_EQ(e.client.discoveries, 0);
   }
 }
+
 TEST(Worker, SkipsOpenAndManualDeletes) {
   for (auto d : {100, -1}) {
     for (auto n : {0, 4}) {
@@ -124,6 +125,7 @@ TEST(Worker, SkipsOpenAndManualDeletes) {
     }
   }
 }
+
 TEST(Worker, DecaysLateFirstEvaluationAndClampsCounterReset) {
   Env e;
   e.j.day = 97;
@@ -145,6 +147,7 @@ TEST(Worker, DecaysLateFirstEvaluationAndClampsCounterReset) {
   EXPECT_EQ(blocked.blocked_reason, "unknown_storage_class");
   EXPECT_EQ(blocked.next_eval_day, 101);
 }
+
 TEST(Worker, UsesPostCounterTimeAndRejectsRegression) {
   Env e;
   e.seed({1, 4, 100, 101, 4, false, {}});
@@ -171,6 +174,7 @@ TEST(Worker, UsesPostCounterTimeAndRejectsRegression) {
     EXPECT_EQ(bad.state.calls(FakeOp::Swap), 0U);
   }
 }
+
 TEST(Worker, ActiveLeaseThenCacheAvoidReadsUntilExpiry) {
   Env e;
   e.shared.ingress_ids = {1, 2};
@@ -190,6 +194,7 @@ TEST(Worker, ActiveLeaseThenCacheAvoidReadsUntilExpiry) {
   EXPECT_EQ(e.run().path, "resume");
   EXPECT_EQ(e.counters.calls(FakeOp::Read), 4U);
 }
+
 TEST(Worker, ConflictRepairsWinnerOnlyAfterSuccessfulInsert) {
   for (auto error : {ErrorKind::kTransient, ErrorKind::kUnknownOutcome, ErrorKind::kConflict}) {
     Env e;
@@ -210,6 +215,7 @@ TEST(Worker, ConflictRepairsWinnerOnlyAfterSuccessfulInsert) {
     EXPECT_EQ(e.schedule.calls(FakeOp::RemoveKey), ok ? 1U : 0U);
   }
 }
+
 TEST(Worker, ResolvesLostCasByComparingExactBytes) {
   for (bool applied : {true, false}) {
     Env e;
@@ -226,6 +232,7 @@ TEST(Worker, ResolvesLostCasByComparingExactBytes) {
     EXPECT_EQ(e.has(102), applied);
   }
 }
+
 TEST(Worker, RejectsStaleRoutesBeforeState) {
   for (const std::string reason : {"control_missing", "control_resharding", "stale_shard_version",
                                    "bad_shard", "shard_mismatch"}) {
@@ -250,6 +257,7 @@ TEST(Worker, RejectsStaleRoutesBeforeState) {
     EXPECT_EQ(e.state.calls(FakeOp::Read), 0U);
   }
 }
+
 TEST(Worker, PermanentFailureAndCorruptionSetHoldoffBeforeLog) {
   for (bool corrupt : {true, false}) {
     Env e;
@@ -272,6 +280,7 @@ TEST(Worker, PermanentFailureAndCorruptionSetHoldoffBeforeLog) {
     EXPECT_EQ(e.run().result, "committed");
   }
 }
+
 TEST(Worker, BreakerStopsBeforeControlOrDiscover) {
   for (bool early : {true, false}) {
     Env e;
@@ -293,6 +302,7 @@ TEST(Worker, BreakerStopsBeforeControlOrDiscover) {
     EXPECT_EQ(e.holdoff.size(), 0U);
   }
 }
+
 TEST(Worker, DiscoverErrorsTripOncePerCallAndTruncateUtf8) {
   Env e;
   e.count(4);
@@ -308,6 +318,7 @@ TEST(Worker, DiscoverErrorsTripOncePerCallAndTruncateUtf8) {
   EXPECT_EQ(e.run().drop_reason, "discover_breaker_open");
   EXPECT_EQ(e.client.discoveries, 3);
 }
+
 TEST(Worker, ManualDiscoveryReportsErrorsWithGuardsDisabled) {
   Env e(false);
   e.count(4);
@@ -325,6 +336,7 @@ TEST(Worker, ManualDiscoveryReportsErrorsWithGuardsDisabled) {
   e.client.lookup = {};
   EXPECT_EQ(e.run().result, "committed");
 }
+
 TEST(Worker, ClassifiesDiscoverRepliesAndMismatches) {
   for (auto out : {Out::kOverloaded, Out::kShuttingDown, Out::kDiscovered, Out::kNotFound,
                    Out::kBusy, Out::kRetryable}) {

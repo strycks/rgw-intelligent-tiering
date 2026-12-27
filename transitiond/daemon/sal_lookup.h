@@ -4,6 +4,7 @@
 #include "rgw_sal.h"
 #include "sal_backend.h"
 #include "tiering/storage_key.h"
+
 namespace rgw::tier::transition {
 enum class HeadLookupStatus {
   Ok,              // head read succeeded; obj/state valid
@@ -22,6 +23,7 @@ struct HeadLookup {
   bool relisted{false};
   std::unique_ptr<rgw::sal::Object> obj;  // valid only when status == Ok
 };
+
 uint64_t to_ns(ceph::real_time t);
 std::string head_storage_class(const rgw::sal::Object& obj);
 bool head_id_tag_real(rgw::sal::Object& obj);

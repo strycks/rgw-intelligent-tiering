@@ -28,6 +28,7 @@ struct ReconcileEnv {
   std::unique_ptr<FakeStore<ScheduleStore>> schedule = pools.schedule();
   Reconciler rec{config, 60, {1, 2, 3}, clock, *state, *counter, *schedule, *control};
   std::ostringstream out;
+
   void check_tokens() {
     config.reconcile_ops_per_sec = 1;
     auto watch = [this](FakeFaults& faults, FakePool pool) {
@@ -49,19 +50,24 @@ struct ReconcileEnv {
     watch(state->faults, FakePool::State);
     watch(schedule->faults, FakePool::Schedule);
   }
+
   std::chrono::seconds expected_delay{};
+
   void active(const std::string& b = "b", const std::string& tenant = "") {
     ASSERT_TRUE(control->create({tenant, b}, BucketControl{b, 0, 1, "ACTIVE", 1, {}}));
   }
+
   void count(const std::string& key, const std::string& value = "1",
              const std::string& oid = ".b.0.1.0") {
     pools.set(FakePool::Counter, oid, key, value);
   }
+
   void last(const std::string& key, std::int64_t n, bool deleted = false) {
     auto bytes = encode_tiering_state(TieringState{1, 0, 1, 2, n, deleted, {}}).value();
     pools.set(FakePool::State, ".b.0.0", key,
               {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
   }
+
   ReconcileSummary run(bool dry = false) {
     out.str("");
     auto result = rec.run(dry, out);

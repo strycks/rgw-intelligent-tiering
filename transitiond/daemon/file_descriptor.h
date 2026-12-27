@@ -10,16 +10,22 @@ namespace rgw::tier::transition {
 class FileDescriptor {
  public:
   explicit FileDescriptor(int fd) noexcept : fd_(fd) {}
+
   FileDescriptor(const FileDescriptor&) = delete;
   FileDescriptor& operator=(const FileDescriptor&) = delete;
+
   FileDescriptor(FileDescriptor&& other) noexcept : fd_(other.release()) {}
+
   FileDescriptor& operator=(FileDescriptor&&) = delete;
+
   ~FileDescriptor() {
     if (fd_ >= 0) {
       ::close(fd_);
     }
   }
+
   int get() const noexcept { return fd_; }
+
   int release() noexcept { return std::exchange(fd_, -1); }
 
  private:

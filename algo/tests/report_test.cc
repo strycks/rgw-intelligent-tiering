@@ -509,6 +509,7 @@ TEST(Report, CrossChecksRunArtifactsAndFailsClosed) {
     std::string name;
     std::function<void(const std::filesystem::path&)> mutate;
   };
+
   const std::vector<Case> cases = {
       {"delete_chosen_from_full",
        [](const auto& dir) {

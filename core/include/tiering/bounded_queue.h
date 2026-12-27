@@ -40,6 +40,7 @@ class BoundedQueue {
       throw std::invalid_argument("BoundedQueue capacity must be positive");
     }
   }
+
   ~BoundedQueue() = default;
 
   BoundedQueue(const BoundedQueue&) = delete;

@@ -49,15 +49,18 @@ class InflightSet {
     Reservation(Reservation&&) noexcept = default;
     Reservation& operator=(Reservation&&) noexcept;
     ~Reservation();
+
     const Job& job() const { return job_; }
 
    private:
     Reservation(std::shared_ptr<State> state, std::set<std::string>::iterator key, Job job)
         : state_(std::move(state)), key_(key), job_(std::move(job)) {}
+
     std::shared_ptr<State> state_;
     std::set<std::string>::iterator key_;
     Job job_;
   };
+
   std::optional<Reservation> reserve(Job job);
   std::size_t size() const;
 
@@ -69,11 +72,15 @@ class JobQueue {
  public:
   explicit JobQueue(int capacity)
       : queue_(capacity > 0 ? static_cast<std::size_t>(capacity) : 64) {}
+
   PushStatus push(InflightSet::Reservation item, const std::stop_token& stop = {}) {
     return queue_.push(std::move(item), stop);
   }
+
   auto pop(const std::stop_token& stop = {}) { return queue_.pop(stop); }
+
   void close() { queue_.close(); }
+
   std::size_t size() const { return queue_.size(); }
 
  private:

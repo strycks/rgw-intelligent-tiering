@@ -27,6 +27,7 @@ class PageReaders {
   struct Batch {
     Batch(std::size_t count, std::stop_token tick_stop)
         : results(count), stop(std::move(tick_stop)) {}
+
     std::vector<std::optional<Result<VersionedKeyPage>>> results;
     std::stop_token stop;
     std::size_t in_flight = 0;

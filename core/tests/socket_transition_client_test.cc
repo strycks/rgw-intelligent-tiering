@@ -77,6 +77,7 @@ int run_wrapped_poll(pollfd* fds, nfds_t nfds, RealPoll real) {
 extern "C" {
 ssize_t real_send(int, const void*, size_t, int) asm("__real_send");
 ssize_t wrapped_send(int, const void*, size_t, int) asm("__wrap_send");
+
 ssize_t wrapped_send(int fd, const void* data, size_t size, int flags) {
   if (size > 1024) {
     int small = 1024;
@@ -89,6 +90,7 @@ ssize_t wrapped_send(int fd, const void* data, size_t size, int flags) {
 
 int real_connect(int, const sockaddr*, socklen_t) asm("__real_connect");
 int wrapped_connect(int, const sockaddr*, socklen_t) asm("__wrap_connect");
+
 int wrapped_connect(int fd, const sockaddr* addr, socklen_t len) {
   int rc = real_connect(fd, addr, len);
   if (rc == 0 && test_hooks().simulate_einprogress.exchange(false)) {
@@ -102,15 +104,18 @@ int real_poll(pollfd*, nfds_t, int) asm("__real_poll");
 int wrapped_poll(pollfd*, nfds_t, int) asm("__wrap_poll");
 int real_poll_chk(pollfd*, nfds_t, int, size_t) asm("__real___poll_chk");
 int wrapped_poll_chk(pollfd*, nfds_t, int, size_t) asm("__wrap___poll_chk");
+
 int wrapped_poll(pollfd* fds, nfds_t nfds, int timeout) {
   return run_wrapped_poll(fds, nfds, [&] { return real_poll(fds, nfds, timeout); });
 }
+
 int wrapped_poll_chk(pollfd* fds, nfds_t nfds, int timeout, size_t fdslen) {
   return run_wrapped_poll(fds, nfds, [&] { return real_poll_chk(fds, nfds, timeout, fdslen); });
 }
 
 int real_getsockopt(int, int, int, void*, socklen_t*) asm("__real_getsockopt");
 int wrapped_getsockopt(int, int, int, void*, socklen_t*) asm("__wrap_getsockopt");
+
 int wrapped_getsockopt(int fd, int level, int optname, void* optval, socklen_t* optlen) {
   auto& hooks = test_hooks();
   if (hooks.check_so_error_after_poll.load() &&
@@ -126,6 +131,7 @@ int wrapped_getsockopt(int fd, int level, int optname, void* optval, socklen_t* 
 
 ssize_t real_recv(int, void*, size_t, int) asm("__real_recv");
 ssize_t wrapped_recv(int, void*, size_t, int) asm("__wrap_recv");
+
 ssize_t wrapped_recv(int fd, void* data, size_t size, int flags) {
   auto& hooks = test_hooks();
   // Server-side reads pass MSG_WAITALL so only the client triggers this hook.
@@ -148,49 +154,64 @@ ssize_t wrapped_recv(int fd, void* data, size_t size, int flags) {
 namespace tiering {
 namespace {
 using namespace std::chrono_literals;
+
 struct Fd {
   explicit Fd(int fd) : value(fd) {}
+
   Fd(const Fd&) = delete;
   Fd(Fd&&) = delete;
   Fd& operator=(const Fd&) = delete;
   Fd& operator=(Fd&&) = delete;
   int value;
+
   ~Fd() {
     if (value >= 0) {
       close(value);
     }
   }
 };
+
 struct Release {
   std::latch& latch;
   bool done = false;
+
   explicit Release(std::latch& value) : latch(value) {}
+
   Release(const Release&) = delete;
   Release& operator=(const Release&) = delete;
   Release(Release&&) = delete;
   Release& operator=(Release&&) = delete;
+
   void count_down() {
     if (!done) {
       done = true;
       latch.count_down();
     }
   }
+
   ~Release() { count_down(); }
 };
+
 struct ReplyTimeoutClock final : Clock {
   explicit ReplyTimeoutClock(std::latch& received_latch) : received(received_latch) {}
+
   std::latch& received;
   SystemClock real;
   SteadyTime start = real.steady_now();
+
   WallTime now() const override { return real.now(); }
+
   SteadyTime steady_now() const override { return received.try_wait() ? real.steady_now() : start; }
+
   bool sleep_for(std::chrono::nanoseconds, std::stop_token) override { return false; }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token token,
                   const std::function<bool()>& ready) override {
     return real.wait_until(lock, changed, deadline, std::move(token), ready);
   }
 };
+
 struct SocketClient : testing::Test {
   std::string path = "/tmp/tiering-" + std::to_string(getpid()) + ".sock";
   Fd listener{socket(AF_UNIX, SOCK_STREAM, 0)};
@@ -218,7 +239,9 @@ struct SocketClient : testing::Test {
     ASSERT_EQ(bind(listener.value, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
     ASSERT_EQ(listen(listener.value, 0), 0);
   }
+
   void TearDown() override { unlink(path.c_str()); }
+
   int accept_peer(int timeout_ms = 5000) {
     pollfd pfd{listener.value, POLLIN, 0};
     while (true) {
@@ -232,6 +255,7 @@ struct SocketClient : testing::Test {
       return accept(listener.value, nullptr, nullptr);
     }
   }
+
   auto serve(const std::vector<std::byte>& bytes, bool cancel = false,
              std::latch* hold_open = nullptr) {
     auto op =
@@ -258,6 +282,7 @@ struct SocketClient : testing::Test {
       }
     });
   }
+
   static auto reply(const std::string& job = "job") {
     TransitionResponse response;
     response.job_id = job;
@@ -322,11 +347,13 @@ TEST_F(SocketClient, RejectsBrokenRepliesAfterWrite) {
   wrong_type[5] = std::byte{kTransitionMsgTransition};
   auto malformed = reply();
   malformed[kTransitionHeaderSize] = std::byte{0xff};
+
   struct Case {
     std::vector<std::byte> bytes;
     const char* message;
     bool keep_open;
   };
+
   const std::vector<Case> cases = {
       {header, "unexpected EOF", false},
       {oversized, "payload exceeds maximum permitted size", true},
@@ -482,14 +509,18 @@ TEST_F(SocketClient, StopAfterPartialWriteIsUncertain) {
 struct DialClock final : Clock {
   mutable std::latch started{3};
   SystemClock real;
+
   WallTime now() const override { return real.now(); }
+
   SteadyTime steady_now() const override {
     if (!started.try_wait()) {
       started.count_down();
     }
     return real.steady_now();
   }
+
   bool sleep_for(std::chrono::nanoseconds, std::stop_token) override { return false; }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& changed,
                   SteadyTime deadline, std::stop_token token,
                   const std::function<bool()>& ready) override {

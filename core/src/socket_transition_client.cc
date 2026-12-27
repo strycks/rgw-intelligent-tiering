@@ -33,15 +33,18 @@ using namespace std::chrono;
 
 struct Descriptor {
   explicit Descriptor(int value) : fd(value) {}
+
   Descriptor(const Descriptor&) = delete;
   Descriptor& operator=(const Descriptor&) = delete;
   Descriptor(Descriptor&&) = delete;
   Descriptor& operator=(Descriptor&&) = delete;
+
   ~Descriptor() {
     if (fd >= 0) {
       close(fd);
     }
   }
+
   int fd;
 };
 
@@ -223,16 +226,19 @@ struct Exchange {
 SocketTransitionClient::SocketTransitionClient(std::string path, const Clock& clock,
                                                nanoseconds timeout)
     : path_(std::move(path)), clock_(clock), connect_timeout_(timeout > 0ns ? timeout : 5s) {}
+
 Result<TransitionResponse> SocketTransitionClient::discover(const TransitionRequest& request,
                                                             nanoseconds timeout,
                                                             std::stop_token stop) {
   return call(TransitionOp::kDiscover, request, timeout, stop);
 }
+
 Result<TransitionResponse> SocketTransitionClient::transition(const TransitionRequest& request,
                                                               nanoseconds timeout,
                                                               std::stop_token stop) {
   return call(TransitionOp::kTransition, request, timeout, stop);
 }
+
 Result<TransitionResponse> SocketTransitionClient::call(TransitionOp op,
                                                         const TransitionRequest& request,
                                                         nanoseconds timeout,

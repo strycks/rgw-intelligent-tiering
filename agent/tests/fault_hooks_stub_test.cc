@@ -25,10 +25,12 @@ class ScopedEnv {
       ::unsetenv(name_);
     }
   }
+
   ScopedEnv(const ScopedEnv&) = delete;
   ScopedEnv& operator=(const ScopedEnv&) = delete;
   ScopedEnv(ScopedEnv&&) = delete;
   ScopedEnv& operator=(ScopedEnv&&) = delete;
+
   ~ScopedEnv() {
     if (had_prev_) {
       ::setenv(name_, prev_.c_str(), 1);

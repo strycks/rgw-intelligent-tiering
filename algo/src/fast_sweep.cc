@@ -132,6 +132,7 @@ Result<std::vector<AlphaArtifact>> run_round(
   return result;
 }
 }  // namespace detail
+
 namespace {
 bool rank_candidate(const CandidateA& a, const CandidateA& b) { return better(a, b); }
 

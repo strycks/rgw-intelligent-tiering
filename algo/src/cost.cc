@@ -135,6 +135,7 @@ std::vector<PaybackRow> CostModel::payback_table() const {
     std::int64_t bytes;
     const char* label;
   };
+
   struct PairEntry {
     const char* from;
     const char* to;

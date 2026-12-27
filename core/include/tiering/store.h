@@ -108,6 +108,7 @@ class CounterStore : public ObjectLister {
     std::string oid;
     std::string expected;
   };
+
   // Independent compare_and_delete operations for a single key. Like read_each,
   // finish all operations and report each result in input order.
   virtual std::vector<Result<void>> compare_and_delete_each(std::span<const Deletion> items,
@@ -125,6 +126,7 @@ class CounterStore : public ObjectLister {
     std::string expected;
     std::int64_t total = 0;
   };
+
   // Creates the object if needed. Applies all updates, or none with kConflict.
   virtual Result<void> compare_and_swap(std::string_view oid, std::span<const Update> updates) = 0;
   // `expected` must not be empty. A different or absent key gives kConflict, a missing object

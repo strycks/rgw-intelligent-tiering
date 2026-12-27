@@ -93,6 +93,7 @@ TEST(RetryBudget, DoublingCapsWithoutOverflow) {
 
 TEST(RetryBudget, JitterStaysWithinBoundsWithoutOverflow) {
   constexpr auto kMaxNs = std::chrono::nanoseconds(std::numeric_limits<std::int64_t>::max());
+
   const struct {
     const char* name;
     std::chrono::nanoseconds base;

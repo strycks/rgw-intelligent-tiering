@@ -24,6 +24,7 @@ class Driver;
 namespace rgw::tier::transition {
 
 struct SalRuntime;
+
 struct SalContext {
   SalContext();
   ~SalContext();

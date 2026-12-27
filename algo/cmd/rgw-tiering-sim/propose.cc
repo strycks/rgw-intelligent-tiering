@@ -7,6 +7,7 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/report.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 
 Result<void> propose_policy(int argc, char** argv) {

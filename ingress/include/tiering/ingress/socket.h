@@ -39,6 +39,7 @@ class DatagramSocket {
   static Result<DatagramSocket> bind(const std::filesystem::path& socket_path);
 
   int fd() const noexcept { return fd_; }
+
   const std::filesystem::path& path() const noexcept { return path_; }
 
   RecvResult receive(std::span<std::byte> buffer) noexcept;
@@ -70,6 +71,7 @@ class EventFd {
   static Result<EventFd> create();
 
   int fd() const noexcept { return fd_; }
+
   // Retries EINTR and treats EAGAIN as already signalled. Returns false on unexpected errors.
   bool signal() noexcept;
   void drain() noexcept;

@@ -26,14 +26,19 @@ namespace json_detail {
 
 template <typename T>
 struct IsOptional : std::false_type {};
+
 template <typename T>
 struct IsOptional<std::optional<T>> : std::true_type {};
+
 template <typename T>
 struct IsVector : std::false_type {};
+
 template <typename T>
 struct IsVector<std::vector<T>> : std::true_type {};
+
 template <typename T>
 struct IsStringMap : std::false_type {};
+
 template <typename T>
 struct IsStringMap<std::map<std::string, T>> : std::true_type {};
 

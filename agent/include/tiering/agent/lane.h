@@ -32,11 +32,13 @@ class TransitionLane {
 
  private:
   friend class Worker;
+
   struct Item {
     Worker::Task task;
     Worker::Claim claim;
     SteadyTime submitted;
   };
+
   void submit(Worker& sender, Worker::Task&& task, Worker::Claim claim,
               const std::stop_token& stop);
   bool enqueue(Item& item, const std::stop_token& stop);

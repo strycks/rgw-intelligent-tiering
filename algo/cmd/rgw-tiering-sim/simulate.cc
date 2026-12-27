@@ -7,6 +7,7 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/fullsim.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 
 Result<void> simulate(int argc, char** argv) {

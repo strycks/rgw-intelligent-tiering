@@ -6,6 +6,7 @@
 #include "cli.h"
 #include "flags.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 
 Result<void> report(int argc, char** argv) {

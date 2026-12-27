@@ -60,6 +60,7 @@ Result<void> check_limit(const Dataset& data, double alpha, std::int64_t minimum
 
 struct CostSum {
   Neumaier storage, access, latency;
+
   void add(Costs costs) {
     storage.add(costs.storage);
     access.add(costs.access);

@@ -8,6 +8,7 @@
 
 #include "tiering/algo/artifact.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::fast::detail {
 Result<void> compare_metrics(std::string_view window, const WindowMetrics& table,
                              const WindowMetrics& exact);

@@ -21,6 +21,7 @@ class ProcessLock {
   static Result<ProcessLock> acquire(const std::filesystem::path& lock_path);
 
   bool held() const noexcept { return fd_ >= 0; }
+
   void release() noexcept;
 
  private:

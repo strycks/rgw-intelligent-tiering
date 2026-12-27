@@ -29,6 +29,7 @@ struct ReconcileSummary {
 
   Result<std::string> line() const;
 };
+
 struct ReconcileFailure {
   Error error;
   ReconcileSummary summary;

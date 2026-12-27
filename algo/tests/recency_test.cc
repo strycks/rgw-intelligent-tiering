@@ -336,6 +336,7 @@ TEST(Recency, ValidatesConfigParameters) {
     RecencyConfig cfg;
     int n_tiers;
   };
+
   const std::vector<InvalidCase> invalids{
       {"wrong_length_short", {.idle_days = {30}, .min_object_size_bytes = 0}, 3},
       {"wrong_length_long", {.idle_days = {30, 60, 90}, .min_object_size_bytes = 0}, 3},

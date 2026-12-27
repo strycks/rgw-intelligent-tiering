@@ -42,7 +42,9 @@ struct Cursor {
   std::size_t pos = 0;
 
   bool empty() const { return pos == page.entries.size(); }
+
   const KeyValue& front() const { return page.entries[pos]; }
+
   std::string_view after() const {
     return page.entries.empty() ? std::string_view{} : std::string_view(page.entries.back().key);
   }

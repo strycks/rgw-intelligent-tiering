@@ -15,8 +15,10 @@
 
 #include "tiering/error.h"
 #include "tiering/go_json.h"
+
 namespace tiering::tools {
 using namespace std::chrono;
+
 namespace {
 constexpr std::uint64_t kMaxDurationMag = std::uint64_t{1} << 63;
 
@@ -162,6 +164,7 @@ std::optional<nanoseconds> parse_duration(std::string_view value) {
   }
   return nanoseconds(d);
 }
+
 std::string duration_text(nanoseconds value) {
   if (value == 0ns) {
     return "0s";
@@ -201,6 +204,7 @@ std::string duration_text(nanoseconds value) {
   }
   return out + text + "s";
 }
+
 namespace {
 // Go parses integer flags in base zero and accepts digit separators.
 Result<std::int64_t> parse_integer(std::string_view text) {

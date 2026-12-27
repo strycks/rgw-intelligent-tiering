@@ -13,6 +13,7 @@
 #include "flags.h"
 #include "tiering/clock.h"
 #include "tiering/socket_transition_client.h"
+
 namespace {
 tiering::tools::Duration jitter(tiering::tools::Duration base) {
   thread_local std::mt19937 generator{std::random_device{}()};
@@ -20,6 +21,7 @@ tiering::tools::Duration jitter(tiering::tools::Duration base) {
   return std::chrono::duration_cast<tiering::tools::Duration>(base * factor);
 }
 }  // namespace
+
 int main(int argc, char** argv) {
   using namespace tiering;
   using namespace tiering::tools;

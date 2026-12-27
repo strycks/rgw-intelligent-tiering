@@ -8,6 +8,7 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/fast.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 Result<SweepData> compute_sweep(const Inputs& in, const OPTData& lower,
                                 std::span<const double> grid, const Path& out) {
@@ -22,6 +23,7 @@ Result<SweepData> compute_sweep(const Inputs& in, const OPTData& lower,
   }
   return result;
 }
+
 Result<void> sweep(int argc, char** argv) {
   tools::Flags flags{{"experiment", {"", "path to experiment.json"}},
                      {"category", {"", "size category name"}},

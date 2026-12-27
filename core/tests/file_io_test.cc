@@ -23,12 +23,14 @@ class FileIo : public ::testing::Test {
     ASSERT_NE(::mkdtemp(name.data()), nullptr);
     dir_ = name;
   }
+
   void TearDown() override {
     if (!dir_.empty()) {
       std::error_code ignored;
       std::filesystem::remove_all(dir_, ignored);
     }
   }
+
   const std::filesystem::path& dir() const { return dir_; }
 
  private:

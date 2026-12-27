@@ -31,10 +31,12 @@
 namespace tiering::agent {
 namespace {
 auto decode(const std::string& raw) { return decode_tiering_state(std::as_bytes(std::span(raw))); }
+
 std::string entry(const Job& j, std::int64_t day) {
   return *schedule_oid(day, j.bucket.tenant, j.bucket.instance, j.shard_version, j.shard);
 }
 }  // namespace
+
 Worker::Task::Task(InflightSet::Reservation reservation, SteadyTime start_time)
     : held(std::move(reservation)), start(start_time) {
   const auto& j = job();
@@ -47,10 +49,12 @@ Worker::Task::Task(InflightSet::Reservation reservation, SteadyTime start_time)
   log.path = "dropped";
   oid = state_oid(j.bucket.tenant, j.bucket.instance, j.shard_version, j.shard);
 }
+
 Worker::ResultCode Worker::Task::drop(std::string reason) {
   log.drop_reason = std::move(reason);
   return ResultCode::Dropped;
 }
+
 std::string Worker::reason(std::string step, const Error& error) {
   if (error.kind == ErrorKind::kPermanent) {
     ++shared_.metrics.rados_permanent;
@@ -58,21 +62,25 @@ std::string Worker::reason(std::string step, const Error& error) {
   }
   return step;
 }
+
 std::int64_t Worker::day(WallTime now) const {
   return day_index(std::chrono::floor<std::chrono::seconds>(now).time_since_epoch().count(),
                    shared_.day_seconds)
       .value_or(-1);
 }
+
 std::uint64_t Worker::millis(WallTime now) {
   return static_cast<std::uint64_t>(
       std::chrono::floor<std::chrono::milliseconds>(now).time_since_epoch().count());
 }
+
 JobLog Worker::process(InflightSet::Reservation job, const std::stop_token& stop) {
   Task t(std::move(job), shared_.clock.steady_now());
   auto result = evaluate(t, stop);
   auto* claim = std::get_if<Claim>(&result);
   return finish(t, claim ? execute(t, *claim, stop) : std::get<ResultCode>(result));
 }
+
 JobLog Worker::finish(Task& t, ResultCode code) {
   auto& l = t.log;
   switch (code) {
@@ -233,6 +241,7 @@ bool Worker::accepts(const TransitionRequest& request, const TransitionResponse&
          (response.job_id.empty() && (response.outcome == TransitionOutcome::kOverloaded ||
                                       response.outcome == TransitionOutcome::kShuttingDown));
 }
+
 Worker::Evaluation Worker::discover(Task& t, const Snapshot& snap, const std::stop_token& stop) {
   if (shared_.breaker.is_open()) {
     ++shared_.metrics.breaker_rejected;
@@ -361,6 +370,7 @@ Worker::Cas Worker::cas(Task& t, const TieringState* desired) {
   }
   return Cas::Applied;
 }
+
 Worker::ResultCode Worker::save(Task& t, const TieringState& next, bool repair, bool hint) {
   auto result = cas(t, &next);
   if (result == Cas::Dropped) {
@@ -377,6 +387,7 @@ Worker::ResultCode Worker::save(Task& t, const TieringState& next, bool repair, 
   t.log.next_eval_day = next.next_eval_day;
   return schedule(t, next.next_eval_day, hint);
 }
+
 Worker::ResultCode Worker::conflict(Task& t) {
   t.invalidate = true;
   auto raw = stores_.state->read(t.oid, t.job().key);
@@ -395,6 +406,7 @@ Worker::ResultCode Worker::conflict(Task& t) {
   }
   return ResultCode::Conflict;
 }
+
 bool Worker::insert(Task& t, std::int64_t next) {
   auto& j = t.job();
   auto result = stores_.schedule->insert(entry(j, next), {&j.key, 1});
@@ -403,6 +415,7 @@ bool Worker::insert(Task& t, std::int64_t next) {
   }
   return result.has_value();
 }
+
 Worker::ResultCode Worker::schedule(Task& t, std::int64_t next, bool hint) {
   if (next >= 0 && !insert(t, next)) {
     return ResultCode::Dropped;
@@ -416,6 +429,7 @@ Worker::ResultCode Worker::schedule(Task& t, std::int64_t next, bool hint) {
   remove_closed(t);
   return ResultCode::Committed;
 }
+
 void Worker::remove_closed(Task& t) {
   const auto& j = t.job();
   if (j.day < 0) {

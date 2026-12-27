@@ -6,6 +6,7 @@
 #include "commands.h"
 #include "tiering/agent/worker.h"
 #include "tiering/go_json.h"
+
 namespace tiering::agent::cli {
 int inspect(const Context& ctx, WorkerResources& stores) {
   Inspector reader{*stores.control, *stores.state, *stores.counters, *stores.schedule, ctx.clock};

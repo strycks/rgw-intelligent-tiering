@@ -24,6 +24,7 @@
 #include "tiering/go_json.h"
 #include "tiering/rados_cluster.h"
 #include "tiering/store.h"
+
 namespace tiering::agent::cli {
 int failure(std::string_view step, std::string_view message, int code) {
   std::cout << go_json_dump(
@@ -33,10 +34,12 @@ int failure(std::string_view step, std::string_view message, int code) {
             << std::flush;
   return code;
 }
+
 namespace {
 std::string rados_error(const Error& error) {
   return std::format("rados: ret={}, {}", -error.code, std::generic_category().message(error.code));
 }
+
 std::unexpected<Error> pool_error(std::string_view kind, const std::string& pool, const Error& e) {
   return fail(e.kind,
               std::format("open {} pool {}: {}", kind, go_json_dump(pool, false, false).value(),
@@ -44,6 +47,7 @@ std::unexpected<Error> pool_error(std::string_view kind, const std::string& pool
               e.code);
 }
 }  // namespace
+
 Result<std::unique_ptr<ScheduleStore>> Context::schedule_store() const {
   auto store = cluster.schedule(ds);
   if (!store) {
@@ -51,6 +55,7 @@ Result<std::unique_ptr<ScheduleStore>> Context::schedule_store() const {
   }
   return store;
 }
+
 Result<WorkerResources> Context::stores() const {
   auto state = cluster.state(ds);
   if (!state) {
@@ -71,11 +76,13 @@ Result<WorkerResources> Context::stores() const {
   return WorkerResources{std::move(*state), std::move(*counter), std::move(*schedule),
                          std::move(*control), std::mt19937_64(std::random_device{}())};
 }
+
 namespace {
 struct Signals {
   std::atomic<bool> ready = false;
   std::stop_source shutdown;
   std::jthread waiter;
+
   // Block before librados creates threads. During startup re-deliver the signal
   // with its default disposition, even if connect is blocked.
   int watch() {
@@ -104,6 +111,7 @@ struct Signals {
     return 0;
   }
 };
+
 int connected(const Options& options, const Config& c, Signals& signals) {
   auto cluster =
       RadosCluster::connect({c.ceph_cluster, c.ceph_conf, c.ceph_identity, c.keyring_path,
@@ -155,6 +163,7 @@ int connected(const Options& options, const Config& c, Signals& signals) {
   return evaluate(ctx, std::move(*stores));
 }
 }  // namespace
+
 int start(const Options& options, const std::string& path) {
   auto cmd = options.command;
   auto config =

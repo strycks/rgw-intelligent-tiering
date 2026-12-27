@@ -126,8 +126,10 @@ JitterSource make_jitter(std::uint64_t seed) {
   struct State {
     std::mutex mutex;
     std::mt19937_64 rng;
+
     explicit State(std::uint64_t s) : rng(s) {}
   };
+
   auto state = std::make_shared<State>(seed);
   return [state]() {
     const std::scoped_lock lock(state->mutex);

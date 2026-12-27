@@ -30,11 +30,13 @@ std::string timestamp(WallTime now) {
   }
   return text + "Z";
 }
+
 namespace {
 template <class T>
 GoJson nullable(const std::optional<T>& value) {
   return value ? GoJson(*value) : GoJson(nullptr);
 }
+
 Result<std::string> json_line(GoJson::Object fields) {
   auto result = go_json_dump(GoJson::object(std::move(fields)));
   if (result) {
@@ -56,6 +58,7 @@ MetricsSnapshot Metrics::snapshot(WallTime now, std::int64_t queue_len,
 #undef TIERING_AGENT_METRIC
   return snap;
 }
+
 Result<std::string> MetricsSnapshot::line() const {
   return json_line({
       {"ts", ts},
@@ -67,6 +70,7 @@ Result<std::string> MetricsSnapshot::line() const {
 #undef TIERING_AGENT_METRIC
   });
 }
+
 void Metrics::increment(std::string_view prefix, std::string_view value) {
 #define TIERING_AGENT_METRIC(type, field, name)                \
   if (std::string_view(name).starts_with(prefix) &&            \
@@ -77,8 +81,11 @@ void Metrics::increment(std::string_view prefix, std::string_view value) {
 #include "tiering/agent/metrics.inc"
 #undef TIERING_AGENT_METRIC
 }
+
 void Metrics::inc_path(std::string_view value) { increment("path_", value); }
+
 void Metrics::inc_result(std::string_view value) { increment("result_", value); }
+
 void Metrics::inc_outcome(std::string_view value) { increment("outcome_", value); }
 
 std::string job_log_level(const JobLog& job, bool delete_key_error) {
@@ -92,6 +99,7 @@ std::string job_log_level(const JobLog& job, bool delete_key_error) {
   }
   return "info";
 }
+
 Result<std::string> JobLog::line(WallTime now) const {
   return json_line({{"ts", ts.empty() ? timestamp(now) : ts},
                     {"event", "job"},
@@ -127,6 +135,7 @@ Result<std::string> JobLog::line(WallTime now) const {
                     {"lane_wait_ms", nullable(lane_wait_ms)},
                     {"drop_detail", drop_detail}});
 }
+
 Result<std::string> DiagLog::line(WallTime now) const {
   return json_line({{"ts", ts.empty() ? timestamp(now) : ts},
                     {"event", "diag"},
@@ -137,6 +146,7 @@ Result<std::string> DiagLog::line(WallTime now) const {
                     {"key_hex", key_hex},
                     {"error", error}});
 }
+
 Result<std::string> DropSummary::line() const {
   return json_line({{"ts", ts},
                     {"event", "drop_summary"},
@@ -146,6 +156,7 @@ Result<std::string> DropSummary::line() const {
                     {"logged", logged},
                     {"suppressed", suppressed}});
 }
+
 bool DropLogLimiter::allow(const std::string& reason) {
   const std::scoped_lock lock(mutex_);
   auto& count = counts_[reason];
@@ -157,6 +168,7 @@ bool DropLogLimiter::allow(const std::string& reason) {
   ++metrics_.job_log_suppressed;
   return false;
 }
+
 std::vector<DropSummary> DropLogLimiter::flush(WallTime now) {
   const std::scoped_lock lock(mutex_);
   std::vector<DropSummary> result;
@@ -168,6 +180,7 @@ std::vector<DropSummary> DropLogLimiter::flush(WallTime now) {
   counts_.clear();
   return result;
 }
+
 Result<void> Logger::write(const Result<std::string>& line) {
   if (!line) {
     return std::unexpected(line.error());

@@ -69,27 +69,35 @@ struct Config {
   std::chrono::nanoseconds flush_interval() const noexcept {
     return std::chrono::milliseconds(flush_interval_ms);
   }
+
   std::chrono::nanoseconds shutdown_grace() const noexcept {
     return std::chrono::milliseconds(shutdown_grace_ms);
   }
+
   std::chrono::nanoseconds retry_base() const noexcept {
     return std::chrono::milliseconds(retry_base_ms);
   }
+
   std::chrono::nanoseconds retry_max() const noexcept {
     return std::chrono::milliseconds(retry_max_ms);
   }
+
   std::chrono::nanoseconds handoff_max_elapsed() const noexcept {
     return std::chrono::milliseconds(handoff_max_elapsed_ms);
   }
+
   std::chrono::nanoseconds control_max_elapsed() const noexcept {
     return std::chrono::milliseconds(control_max_elapsed_ms);
   }
+
   std::chrono::nanoseconds counter_read_max_elapsed() const noexcept {
     return std::chrono::milliseconds(counter_read_max_elapsed_ms);
   }
+
   std::chrono::nanoseconds counter_set_max_elapsed() const noexcept {
     return std::chrono::milliseconds(counter_set_max_elapsed_ms);
   }
+
   std::chrono::nanoseconds schedule_max_elapsed() const noexcept {
     return std::chrono::milliseconds(schedule_max_elapsed_ms);
   }

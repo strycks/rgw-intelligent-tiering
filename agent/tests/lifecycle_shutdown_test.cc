@@ -409,6 +409,7 @@ class StopOnWrite final : public std::streambuf {
     stop_.request_stop();
     return traits_type::not_eof(ch);
   }
+
   std::streamsize xsputn(const char* /*text*/, std::streamsize count) override {
     stop_.request_stop();
     return count;

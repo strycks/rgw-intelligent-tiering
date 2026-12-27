@@ -61,8 +61,11 @@ class FaultHooks {
 
   void trigger(HookPoint point);
   void trigger_key(HookPoint point, std::string_view key);
+
   HookPoint point() const noexcept { return parsed_.point; }
+
   HookAction action() const noexcept { return parsed_.action; }
+
   const std::string& arg() const noexcept { return parsed_.arg; }
 
  private:

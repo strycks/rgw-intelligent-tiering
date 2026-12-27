@@ -164,6 +164,7 @@ class AgentConfig : public testing::Test {
  protected:
   std::filesystem::path path;
   Json base = example();
+
   void SetUp() override {
     char name[] = "/tmp/agent-config-XXXXXX";
     const int fd = mkstemp(name);
@@ -176,20 +177,24 @@ class AgentConfig : public testing::Test {
     base.erase("base_namespace");
     base.erase("ceph_cluster");
   }
+
   void TearDown() override {
     std::error_code ec;
     std::filesystem::remove(path, ec);
   }
+
   void write(std::string_view text) {
     std::ofstream file(path);
     file << text;
     file.close();
     ASSERT_TRUE(file);
   }
+
   Result<Config> load(const Json& doc) {
     write(doc.dump());
     return load_config(path);
   }
+
   void reject(const Json& doc, std::string_view message) {
     const auto result = load(doc);
     ASSERT_FALSE(result);

@@ -19,10 +19,13 @@ class GoRand {
   }
 
   std::uint64_t next_uint64() noexcept;
+
   std::int64_t next_int64() noexcept {
     return static_cast<std::int64_t>(next_uint64() & ~(std::uint64_t{1} << 63));
   }
+
   std::uint32_t next_uint32() noexcept { return static_cast<std::uint32_t>(next_uint64() >> 32); }
+
   std::int32_t next_int32() noexcept { return static_cast<std::int32_t>(next_uint64() >> 33); }
 
   // Returns a uniformly distributed value in [0, n). Throws std::invalid_argument if n == 0.
@@ -30,6 +33,7 @@ class GoRand {
 
   // Returns a uniformly distributed value in [0, n). Throws std::invalid_argument if n <= 0.
   std::int64_t int64_n(std::int64_t n);
+
   std::int64_t int_n(std::int64_t n) { return int64_n(n); }
 
   // Returns a uniformly distributed double in [0.0, 1.0).

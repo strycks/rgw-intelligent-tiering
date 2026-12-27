@@ -50,6 +50,7 @@ std::string key_to_hex(std::string_view key) {
 std::string new_job_id(const std::function<std::uint64_t()>& random) {
   return std::format("{:016x}", random());
 }
+
 std::string new_job_id() {
   return new_job_id([] {
     std::random_device source;
@@ -82,6 +83,7 @@ std::optional<InflightSet::Reservation> InflightSet::reserve(Job job) {
   }
   return Reservation(state_, it, std::move(job));
 }
+
 std::size_t InflightSet::size() const {
   const std::scoped_lock lock(state_->mutex);
   return state_->keys.size();
@@ -93,6 +95,7 @@ InflightSet::Reservation::~Reservation() {
     state_->keys.erase(key_);
   }
 }
+
 InflightSet::Reservation& InflightSet::Reservation::operator=(Reservation&& other) noexcept {
   Reservation previous(std::move(*this));
   state_ = std::move(other.state_);

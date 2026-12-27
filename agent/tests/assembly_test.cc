@@ -267,20 +267,30 @@ TEST(Assembly, BuildScanAndReaperWiresStoresAndLimiter) {
 TEST(Assembly, BuildScanAndReaperFailsCleanlyAtEveryPosition) {
   struct TrackedStore final : ScheduleStore {
     explicit TrackedStore(int& open) : open_count(open) { ++open_count; }
+
     TrackedStore(const TrackedStore&) = delete;
     TrackedStore& operator=(const TrackedStore&) = delete;
     TrackedStore(TrackedStore&&) = delete;
     TrackedStore& operator=(TrackedStore&&) = delete;
+
     ~TrackedStore() override { --open_count; }
+
     Result<void> list_objects(const ObjectVisitor&, std::stop_token) override { return {}; }
+
     Result<VersionedKeyPage> read_page(std::string_view, std::string_view, std::size_t) override {
       return VersionedKeyPage{};
     }
+
     Result<bool> has_key(std::string_view, std::string_view) override { return false; }
+
     Result<void> insert(std::string_view, std::span<const std::string>) override { return {}; }
+
     Result<void> remove_key(std::string_view, std::string_view) override { return {}; }
+
     Result<void> remove_object(std::string_view) override { return {}; }
+
     Result<void> remove_object_if_version(std::string_view, std::uint64_t) override { return {}; }
+
     int& open_count;
   };
 

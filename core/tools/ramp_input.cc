@@ -12,6 +12,7 @@
 #include "tiering/error.h"
 #include "tiering/storage_key.h"
 #include "tiering/transition.h"
+
 namespace tiering::tools {
 namespace {
 Result<TransitionRequest> parse_item(const std::string& line) {
@@ -61,6 +62,7 @@ Result<TransitionRequest> parse_item(const std::string& line) {
   return request;
 }
 }  // namespace
+
 Result<Items> load_items(std::istream& input, std::size_t limit) {
   if (limit == 0) {
     return fail(ErrorKind::kInvalid, "maxLine must be at least 1");
@@ -97,6 +99,7 @@ Result<Items> load_items(std::istream& input, std::size_t limit) {
   }
   return items;
 }
+
 Result<void> validate_flags(long concurrency, Duration timeout) {
   if (concurrency < 1 || concurrency > 4096) {
     return fail(ErrorKind::kInvalid,

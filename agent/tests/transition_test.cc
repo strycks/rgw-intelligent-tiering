@@ -19,6 +19,7 @@ void moving(Env& e) {
   e.seed({5, 2, 98, 100, 4, false, {}});
   e.count(4);
 }
+
 TEST(Transition, DecaysOnlyNewOrRevivedObjects) {
   struct Row {
     int day;
@@ -26,6 +27,7 @@ TEST(Transition, DecaysOnlyNewOrRevivedObjects) {
     int next;
     int generation;
   };
+
   for (auto row : {Row{99, 0.5, 102, 2}, Row{98, 0.25, 101, 2}, Row{97, 0.125, -1, 2},
                    Row{-1, 0.5, 102, 2}, Row{97, 0.125, -1, 5}, Row{95, 0.53125, 102, 6}}) {
     Env e;
@@ -51,6 +53,7 @@ TEST(Transition, DecaysOnlyNewOrRevivedObjects) {
     EXPECT_EQ(l.entry_deleted, row.day >= 0);
   }
 }
+
 TEST(Transition, CommitsOrDefersByOutcome) {
   for (auto out : {Out::kCompleted, Out::kAlreadyInTarget, Out::kStale, Out::kNotFound, Out::kBusy,
                    Out::kUnknown, Out::kUnsupported, Out::kInvalidRequest, Out::kInternalError}) {
@@ -107,6 +110,7 @@ TEST(Transition, CommitsOrDefersByOutcome) {
     }
   }
 }
+
 TEST(Transition, ResumesExpiredClaimsWithoutRescoring) {
   for (const std::string mode : {"already", "renew", "removed", "missing"}) {
     for (bool hint : {false, true}) {
@@ -146,6 +150,7 @@ TEST(Transition, ResumesExpiredClaimsWithoutRescoring) {
     }
   }
 }
+
 TEST(Transition, HintFailureKeepsOldEntryAfterResume) {
   for (bool already : {false, true}) {
     Env e;
@@ -167,6 +172,7 @@ TEST(Transition, HintFailureKeepsOldEntryAfterResume) {
     EXPECT_TRUE(e.has(102));
   }
 }
+
 TEST(Transition, ClaimAndCommitConflictsHaveDifferentReadback) {
   for (int at : {1, 2}) {
     Env e;
@@ -183,6 +189,7 @@ TEST(Transition, ClaimAndCommitConflictsHaveDifferentReadback) {
     EXPECT_EQ(e.client.moves, at - 1);
   }
 }
+
 TEST(Transition, RechecksDayAfterDiscovery) {
   for (bool resume : {true, false}) {
     for (bool negative : {true, false}) {
@@ -206,6 +213,7 @@ TEST(Transition, RechecksDayAfterDiscovery) {
     }
   }
 }
+
 TEST(Transition, StartsLeaseAfterDiscoveryAndChecksClosureAtRemoval) {
   Env e;
   moving(e);
@@ -224,6 +232,7 @@ TEST(Transition, StartsLeaseAfterDiscoveryAndChecksClosureAtRemoval) {
   EXPECT_EQ(l.duration_ms, 9000);
   EXPECT_EQ(e.metrics.jobs_done, 1U);
 }
+
 TEST(Transition, RequiresStrictRetryBudget) {
   for (int delta : {1000, 21, 10}) {
     Env e;
@@ -243,6 +252,7 @@ TEST(Transition, RequiresStrictRetryBudget) {
     EXPECT_EQ(e.state.calls(FakeOp::Swap), delta == 10 ? 1U : 2U);
   }
 }
+
 TEST(Transition, CancellationInterruptsBusyBackoff) {
   Env e;
   moving(e);
@@ -258,6 +268,7 @@ TEST(Transition, CancellationInterruptsBusyBackoff) {
   EXPECT_EQ(l.duration_ms, 0);
   EXPECT_EQ(e.client.moves, 1);
 }
+
 TEST(Transition, OnlyExplicitRefusalsShortenLease) {
   for (auto out :
        {Out::kOverloaded, Out::kShuttingDown, Out::kRetryable, Out::kBusy, Out::kUnknown}) {
@@ -284,6 +295,7 @@ TEST(Transition, OnlyExplicitRefusalsShortenLease) {
     EXPECT_EQ(l.result, "deferred");
   }
 }
+
 TEST(Transition, NeverExtendsLease) {
   Env e;
   moving(e);
@@ -296,6 +308,7 @@ TEST(Transition, NeverExtendsLease) {
   EXPECT_EQ(Env::claim(e.current()).lease_until_unix_ms, 9620000U);
   EXPECT_EQ(e.state.calls(FakeOp::Swap), 1U);
 }
+
 TEST(Transition, ResolvesRequeueConflictAndUnknown) {
   for (const std::string mode : {"conflict", "applied", "unchanged"}) {
     Env e;
@@ -325,6 +338,7 @@ TEST(Transition, ResolvesRequeueConflictAndUnknown) {
     }
   }
 }
+
 TEST(Transition, RejectsWrongIdsAndAcceptsEmptyOnlyForRefusal) {
   for (auto out : {Out::kOverloaded, Out::kShuttingDown, Out::kCompleted}) {
     for (bool empty : {false, true}) {
@@ -345,6 +359,7 @@ TEST(Transition, RejectsWrongIdsAndAcceptsEmptyOnlyForRefusal) {
     }
   }
 }
+
 TEST(Transition, RecordsBreakerPerAttemptAndResetsOnCompletion) {
   for (const std::string mode : {"overloaded", "error", "reset"}) {
     Env e;

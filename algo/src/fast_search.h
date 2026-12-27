@@ -21,8 +21,11 @@ class TrainSlice {
  public:
   TrainSlice(const AlphaWindowTable& table, std::span<const std::size_t> indices,
              std::size_t coordinate);
+
   std::size_t begin_index() const { return lo_; }
+
   std::size_t end_index() const { return end_; }
+
   WindowMetrics evaluate(std::size_t x) const;
 
  private:

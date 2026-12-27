@@ -8,6 +8,7 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/viterbi.h"
 #include "tiering/error.h"
+
 namespace tiering::algo::cli {
 Result<OPTData> compute_opt(const Inputs& in, const Path& out) {
   auto result = compute_opt_summary(in.data, in.model, in.tiers, 0, in.tiers.front(), in.windows);
@@ -21,6 +22,7 @@ Result<OPTData> compute_opt(const Inputs& in, const Path& out) {
   }
   return result;
 }
+
 Result<void> opt(int argc, char** argv) {
   tools::Flags flags{{"experiment", {"", "path to experiment.json"}},
                      {"category", {"", "size category name"}},

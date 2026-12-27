@@ -23,15 +23,18 @@ constexpr std::size_t kReadChunkBytes = std::size_t{64} * 1024U;
 class ScopedFd {
  public:
   explicit ScopedFd(int fd) noexcept : fd_(fd) {}
+
   ScopedFd(const ScopedFd&) = delete;
   ScopedFd& operator=(const ScopedFd&) = delete;
   ScopedFd(ScopedFd&&) = delete;
   ScopedFd& operator=(ScopedFd&&) = delete;
+
   ~ScopedFd() {
     if (fd_ >= 0) {
       ::close(fd_);
     }
   }
+
   int get() const noexcept { return fd_; }
 
  private:

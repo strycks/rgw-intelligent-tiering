@@ -18,6 +18,7 @@ std::string escape_json_string(std::string_view s);
 class JsonLineWriter {
  public:
   explicit JsonLineWriter(int fd) : fd_(fd) {}
+
   int write_line(std::string_view line) noexcept;
 
  private:

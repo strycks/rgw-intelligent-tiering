@@ -36,6 +36,7 @@ class ShortTempDir {
     }
     path_ = created;
   }
+
   ~ShortTempDir() {
     if (!path_.empty()) {
       std::filesystem::remove_all(path_);

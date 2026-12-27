@@ -24,10 +24,12 @@ namespace {
 using namespace std::chrono_literals;
 using Outcome = TransitionOutcome;
 constexpr auto kLine = R"({"bucket":"b","bucket_id":"bi","object":"o","target":"COLD"})";
+
 Result<Items> load(const std::string& text) {
   std::istringstream input(text);
   return load_items(input, 256);
 }
+
 TEST(RampInput, SkipsBlanksAndAcceptsExactLimit) {
   std::string line = kLine;
   line.resize(256, ' ');
@@ -43,16 +45,20 @@ TEST(RampInput, SkipsBlanksAndAcceptsExactLimit) {
   EXPECT_EQ(items->front().object.bucket.instance, "bi");
   EXPECT_EQ(items->front().target_storage_class, "COLD");
 }
+
 TEST(RampInput, ReportsOversizedRecordByLine) {
   std::string large(257, ' ');
   EXPECT_EQ(load(large).error().message, "line 1 exceeds 256 bytes");
   EXPECT_EQ(load(std::string(kLine) + "\n\n" + large).error().message, "line 3 exceeds 256 bytes");
 }
+
 TEST(RampInput, RejectsReadErrors) {
   struct BrokenStream : std::stringbuf {
     using std::stringbuf::stringbuf;
+
     int_type underflow() override { throw std::ios_base::failure("read failed"); }
   };
+
   BrokenStream buffer(std::string(kLine) + "\n" + kLine + "\n");
   std::istream input(&buffer);
   auto result = load_items(input);
@@ -60,6 +66,7 @@ TEST(RampInput, RejectsReadErrors) {
   EXPECT_EQ(result.error().kind, ErrorKind::kTransient);
   EXPECT_EQ(result.error().message, "read input after line 2");
 }
+
 TEST(RampInput, RejectsInvalidRecordsAndEmptyInput) {
   EXPECT_TRUE(load(std::string(kLine) + "\n{").error().message.starts_with("line 2:"));
   EXPECT_TRUE(load(R"({"unknown":true})").error().message.contains("unknown field"));
@@ -70,6 +77,7 @@ TEST(RampInput, RejectsInvalidRecordsAndEmptyInput) {
     EXPECT_EQ(load(text).error().message, "no items in input");
   }
 }
+
 TEST(RampInput, ValidatesConcurrencyAndDuration) {
   for (int n : {-1, 0, 4097}) {
     EXPECT_FALSE(validate_flags(n, 1s));
@@ -118,6 +126,7 @@ struct Script : TransitionClient {
   bool no_snapshot = false;
   bool reply_discovered = false;
   Items calls;
+
   Result<TransitionResponse> discover(const TransitionRequest& req, Duration timeout,
                                       std::stop_token) override {
     EXPECT_EQ(timeout, 1s);
@@ -135,6 +144,7 @@ struct Script : TransitionClient {
     }
     return response;
   }
+
   Result<TransitionResponse> transition(const TransitionRequest& req, Duration timeout,
                                         std::stop_token) override {
     EXPECT_EQ(timeout, 1s);
@@ -151,13 +161,16 @@ struct Script : TransitionClient {
     return response;
   }
 };
+
 struct RampRunner : testing::Test {
   Script client;
   FakeClock clock{WallTime{}};
   Runner runner{client, clock, 1s, true, [](Duration d) { return d; }};
   TransitionRequest item = load(kLine).value().front();
 };
+
 TEST_F(RampRunner, RejectsZeroConcurrency) { EXPECT_FALSE(runner.run(0, {item})); }
+
 TEST_F(RampRunner, StopsAtDiscoveryFailures) {
   client.missing = true;
   EXPECT_EQ(runner.process(0, item).final, "DISCOVER_NOT_FOUND");
@@ -171,6 +184,7 @@ TEST_F(RampRunner, StopsAtDiscoveryFailures) {
   EXPECT_EQ(result.discover_errors, 11);
   EXPECT_TRUE(client.calls.empty());
 }
+
 TEST_F(RampRunner, RetainsDiscoveredMtimeAcrossRetries) {
   client.overload = 2;
   client.busy = 1;
@@ -182,6 +196,7 @@ TEST_F(RampRunner, RetainsDiscoveredMtimeAcrossRetries) {
     EXPECT_EQ(request.expected_mtime_ns, 1789203252479380042ULL);
   }
 }
+
 TEST_F(RampRunner, IncludesBusyBackoffInItemLatency) {
   runner.discover_first = false;
   client.busy = 3;
@@ -196,6 +211,7 @@ TEST_F(RampRunner, IncludesBusyBackoffInItemLatency) {
   auto summary = aggregate({result}, result.latency);
   EXPECT_EQ(summary.finals.at("COMPLETED"), 1);
 }
+
 TEST_F(RampRunner, ExcludesTransportErrorsFromLatencySamples) {
   runner.discover_first = false;
   client.errors = 2;
@@ -205,6 +221,7 @@ TEST_F(RampRunner, ExcludesTransportErrorsFromLatencySamples) {
   EXPECT_EQ(result.transition_errors, 2);
   EXPECT_EQ(result.replies.size(), 1U);
 }
+
 TEST_F(RampRunner, ExhaustsRetriesAndClampsBackoff) {
   client.overload = 11;
   auto disc = runner.process(0, item);
@@ -224,6 +241,7 @@ TEST_F(RampRunner, ExhaustsRetriesAndClampsBackoff) {
   client.reply_discovered = true;
   EXPECT_EQ(runner.process(0, item).final, "PROTOCOL_ERROR");
 }
+
 TEST(RampSummary, JsonPreservesFieldOrderAndNullPercentiles) {
   auto text = aggregate({}, 0s).json();
   ASSERT_TRUE(text);
@@ -263,6 +281,7 @@ TEST(RampSummary, JsonPreservesFieldOrderAndNullPercentiles) {
   EXPECT_EQ(parsed.at("transport_errors").at("discover"), 0);
   EXPECT_EQ(parsed.at("transport_errors").at("transition"), 0);
 }
+
 TEST(RampSummary, UsesNearestRank) {
   EXPECT_FALSE(aggregate({}, 0s).items.p50);
   std::vector<ItemResult> rows(1);
@@ -279,6 +298,7 @@ TEST(RampSummary, UsesNearestRank) {
   EXPECT_EQ(summary.items.p99, 99000);
   EXPECT_FALSE(summary.completed.p50);
 }
+
 TEST(RampSummary, SeparatesAttemptsFromFinalResults) {
   auto summary =
       aggregate({{"COMPLETED", 0, 0, 0, {{Outcome::kCompleted, 10ms}}, 10ms, 1048576},

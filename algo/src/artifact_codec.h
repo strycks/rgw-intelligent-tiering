@@ -72,6 +72,7 @@ class JsonEncoder {
   void raw_json(std::string_view key, const std::string& value);
 
   const std::optional<Error>& error() const noexcept { return error_; }
+
   GoJson finish() { return GoJson::object(std::move(fields_)); }
 
  private:

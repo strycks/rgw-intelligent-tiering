@@ -58,6 +58,7 @@ TEST(Cli, MatchesGoUsageAndHelpForEverySubcommand) {
     std::string cmd;
     std::string stderr_text;
   };
+
   const std::vector<HelpCase> cases = {
       {"gen",
        "Usage of gen:\n"
@@ -184,6 +185,7 @@ TEST(Cli, MatchesGoFlagAndCategoryErrorLines) {
     std::vector<std::string> args;
     std::string expected_stderr;
   };
+
   const std::string dummy = (s.root.path() / "never_created").string();
   const std::vector<ErrCase> cases = {
       {"missing_opt",
@@ -429,6 +431,7 @@ TEST(Cli, FailsClosedOnUnwritableOutputsAndCorruptedInputs) {
 TEST(Cli, WritesOnlyInsideDesignatedOutputTarget) {
   PipelineSetup s;
   init_pipeline(s);
+
   struct TargetCase {
     std::string cmd;
     std::filesystem::path target;
@@ -436,6 +439,7 @@ TEST(Cli, WritesOnlyInsideDesignatedOutputTarget) {
     std::vector<std::string> args;
     std::string expected_stderr;
   };
+
   const auto rep_target = s.root.path() / "t_report.md";
   const auto run_target = s.root.path() / "t_run";
   const std::vector<TargetCase> cases = {

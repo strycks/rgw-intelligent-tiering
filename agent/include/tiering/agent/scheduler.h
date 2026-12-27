@@ -81,6 +81,7 @@ class Scheduler {
   Result<void> run(const std::stop_token& stop);
 
   std::size_t due_count() const noexcept { return due_.oids.size(); }
+
   bool due_valid() const noexcept { return due_.valid; }
 
  private:

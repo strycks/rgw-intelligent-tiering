@@ -36,11 +36,13 @@ Result<BucketControl> ControlCache::get(ControlStore& store, const BucketId& buc
   }
   return record;
 }
+
 void ControlCache::invalidate(const BucketId& bucket) {
   const std::scoped_lock lock(mutex_);
   records_.erase(bucket);
   ++epochs_[bucket];
 }
+
 Result<void> ControlCache::mark_deleted(ControlStore& store, const BucketId& bucket,
                                         std::int64_t day) {
   auto result = store.mark_deleted(bucket, day);

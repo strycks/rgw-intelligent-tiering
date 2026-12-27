@@ -25,6 +25,7 @@ class InflightSet {
     Guard& operator=(const Guard&) = delete;
 
     explicit operator bool() const noexcept { return set_ != nullptr; }
+
     void release() noexcept;
 
    private:

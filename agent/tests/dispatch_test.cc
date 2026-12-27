@@ -18,6 +18,7 @@
 namespace tiering::agent {
 namespace {
 using namespace std::chrono_literals;
+
 Backoff policy(double jitter = 1) {
   return {1s, 4s, [jitter] { return jitter; }};
 }
@@ -27,8 +28,11 @@ struct InterruptClock final : Clock {
   FakeClock clock{WallTime{}};
   std::stop_source source;
   bool finish = false;
+
   WallTime now() const override { return clock.now(); }
+
   SteadyTime steady_now() const override { return clock.steady_now(); }
+
   bool sleep_for(std::chrono::nanoseconds delay, std::stop_token stop) override {
     if (finish) {
       clock.advance(delay);
@@ -36,12 +40,14 @@ struct InterruptClock final : Clock {
     source.request_stop();
     return finish || !stop.stop_requested();
   }
+
   bool wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable_any& cv,
                   SteadyTime deadline, std::stop_token stop,
                   const std::function<bool()>& ready) override {
     return clock.wait_until(lock, cv, deadline, stop, ready);
   }
 };
+
 TEST(Limiter, AllowsBurstThenRefills) {
   FakeClock clock({});
   Limiter limiter(10, clock);
@@ -51,6 +57,7 @@ TEST(Limiter, AllowsBurstThenRefills) {
   EXPECT_TRUE(limiter.wait().slept);
   EXPECT_EQ(clock.steady_now(), SteadyTime(100ms));
 }
+
 TEST(Limiter, CancellationPreservesTokens) {
   for (bool finish : {false, true}) {
     InterruptClock clock;
@@ -75,6 +82,7 @@ TEST(Limiter, CancellationPreservesTokens) {
     EXPECT_FALSE(limiter.wait().slept);
   }
 }
+
 TEST(Breaker, CountsConsecutiveFailuresWithJitter) {
   for (int jitter : {0, 1}) {
     FakeClock clock({});
@@ -96,6 +104,7 @@ TEST(Breaker, CountsConsecutiveFailuresWithJitter) {
     EXPECT_FALSE(b.is_open());
   }
 }
+
 TEST(Breaker, DoublesUntilCappedAndResetsAfterProbe) {
   FakeClock clock({});
   Metrics metrics;
@@ -119,6 +128,7 @@ TEST(Breaker, DoublesUntilCappedAndResetsAfterProbe) {
   EXPECT_TRUE(b.wait_closed());
   EXPECT_EQ(clock.steady_now() - before, 1s);
 }
+
 TEST(Breaker, IgnoresFailuresUntilDispatchProbes) {
   FakeClock clock({});
   Metrics metrics;
@@ -144,6 +154,7 @@ TEST(Breaker, IgnoresFailuresUntilDispatchProbes) {
   EXPECT_FALSE(b.is_open());
   EXPECT_EQ(metrics.breaker_open.load(), 0);
 }
+
 TEST(Breaker, WaitStopsOrAdvancesToProbe) {
   InterruptClock clock;
   Metrics metrics;
@@ -159,6 +170,7 @@ TEST(Breaker, WaitStopsOrAdvancesToProbe) {
   EXPECT_FALSE(b.wait_closed(clock.source.get_token()));
   EXPECT_TRUE(b.is_open());
 }
+
 TEST(Holdoff, DoublesCapsAndClears) {
   FakeClock clock({});
   Metrics metrics;
@@ -179,6 +191,7 @@ TEST(Holdoff, DoublesCapsAndClears) {
   clock.advance(1s);
   EXPECT_FALSE(h.blocked("a"));
 }
+
 TEST(Holdoff, ReclaimsOnlyOldEntriesAtCapacity) {
   FakeClock clock({});
   Metrics metrics;
@@ -202,6 +215,7 @@ TEST(Holdoff, ReclaimsOnlyOldEntriesAtCapacity) {
   EXPECT_EQ(h.size(), 1U);
   EXPECT_EQ(metrics.holdoff_entries.load(), 1);
 }
+
 TEST(Dispatch, SharesGuardsAcrossThreads) {
   FakeClock clock({});
   Metrics metrics;

@@ -34,12 +34,15 @@ struct Resolution {
   static Resolution ready(BucketControl ctrl) {
     return Resolution{.status = ResolutionStatus::kReady, .control = std::move(ctrl)};
   }
+
   static Resolution resharding() noexcept {
     return Resolution{.status = ResolutionStatus::kResharding, .control = {}};
   }
+
   static Resolution deleted() noexcept {
     return Resolution{.status = ResolutionStatus::kDeleted, .control = {}};
   }
+
   static Resolution budget_exhausted() noexcept {
     return Resolution{.status = ResolutionStatus::kBudgetExhausted, .control = {}};
   }

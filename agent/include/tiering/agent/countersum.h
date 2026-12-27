@@ -18,16 +18,19 @@ struct CounterItem {
   std::optional<std::string> raw;
   std::int64_t value;
 };
+
 struct Snapshot {
   std::vector<CounterItem> items;
   std::int64_t total = 0;
 };
 enum class SnapshotProblem { Store, Invalid, Overflow };
+
 struct SnapshotError {
   SnapshotProblem problem;
   std::string oid;
   std::optional<Error> cause;
 };
+
 std::expected<Snapshot, SnapshotError> take_snapshot(CounterStore& store,
                                                      std::span<const std::uint32_t> ids,
                                                      const Job& job);
