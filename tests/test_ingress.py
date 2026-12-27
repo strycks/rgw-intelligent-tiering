@@ -75,8 +75,19 @@ def test_datagrams_flush_restart_and_clean_sigterm(ingress_bin: Path, ingress_po
         wait_until(scheduled, timeout=15, description="both schedule entries")
 
         rc = proc.stop(signal.SIGTERM)
-        assert rc == 0, proc.stderr_text()
-        assert "Ingress service terminated cleanly." in proc.stderr_text()
+        stdout = proc.stdout_text()
+        stderr = proc.stderr_text()
+        assert rc == 0, stderr
+        assert "INGRESS_METRICS:" in stdout
+        assert "Shutdown complete." in stdout
+        assert "INGRESS_METRICS:" not in stderr
+        assert "Shutdown complete." not in stderr
+        assert "Starting rgw-tiering-ingress" in stderr
+        assert f"Ingress service ready on socket: {proc.socket_path}" in stderr
+        assert "Ingress service terminated cleanly." in stderr
+        assert "Starting rgw-tiering-ingress" not in stdout
+        assert "Ingress service ready on socket:" not in stdout
+        assert "Ingress service terminated cleanly." not in stdout
 
         # Restart with the same ingress ID and confirm totals continue from persisted values.
         proc2 = IngressProc(ingress_bin, ingress_pools, run_dir, ingress_id=7)
@@ -167,7 +178,8 @@ def test_deleted_bucket_produces_no_counter_write(ingress_bin: Path, ingress_poo
         proc.drain_until_counted(
             lambda: ingress_pools.get_omap(ingress_pools.counter_pool, counter) == {"sentinel": "1"}
         )
-        assert '"dropped_deltas_deleted_bucket":3' in proc.stderr_text()
+        assert '"dropped_deltas_deleted_bucket":3' in proc.stdout_text()
+        assert "INGRESS_METRICS:" not in proc.stderr_text()
         assert ingress_pools.list_objects(ingress_pools.counter_pool) == [counter]
         schedule, = ingress_pools.list_objects(ingress_pools.schedule_pool)
         assert schedule.endswith(f"..live.0.{shard}")
@@ -210,7 +222,7 @@ def test_sigterm_drains_active_counters(ingress_bin: Path, ingress_pools: RadosP
             wait_until(
                 lambda: any(
                     '"valid_events":3,' in line and '"active_keys":1,' in line
-                    for line in proc.stderr_text().splitlines()
+                    for line in proc.stdout_text().splitlines()
                 ),
                 timeout=25,
                 description="accepted events in the active batch",

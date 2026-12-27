@@ -226,6 +226,7 @@ def test_stop_during_discovery(agent_bin, agent_config, prepared, ingress_pools,
             if proc.poll() is None:
                 proc.kill()
     assert proc.returncode == code, (out, err)
+    assert err == "", f"unexpected stderr from agent {cmd}: {err}"
     events = [json.loads(line) for line in out.splitlines()]
     if cmd == "run":
         assert events[0]["event"] == "startup"

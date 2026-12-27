@@ -54,11 +54,14 @@ Daemon logs, including readiness and shutdown, can be dropped.
 | `startup_error` / `inspect_error` | `step` and `error` on stdout. Usage diagnostics go to stderr. |
 | `shutdown` | Successful end of `run`. |
 
-### `rgw-tiering-ingress` (stderr)
+### `rgw-tiering-ingress` (text)
+
+Metrics and the final `Shutdown complete.` go to stdout, everything else to stderr.
 
 - Startup lines report `ID`, `Workers`, pools, `DaySeconds`, `Namespace`, and
   `Ingress service ready on socket:`.
-- Every 10 seconds and at shutdown: `[YYYY-MM-DDTHH:MM:SSZ] INGRESS_METRICS: {...}`.
+- Every 10 seconds and at shutdown (not after a forced exit):
+  `[YYYY-MM-DDTHH:MM:SSZ] INGRESS_METRICS: {...}`.
 - A parked worker logs `worker parked: worker=... phase=... class=... cause=...`.
 
 ## 3. Metrics

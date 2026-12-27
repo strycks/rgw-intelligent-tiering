@@ -102,6 +102,11 @@ class IngressProc:
 
         wait_until(ready, timeout=timeout, description="ingress ready log")
 
+    def stdout_text(self) -> str:
+        if not self.stdout_path.exists():
+            return ""
+        return self.stdout_path.read_text(errors="replace")
+
     def stderr_text(self) -> str:
         if not self.stderr_path.exists():
             return ""

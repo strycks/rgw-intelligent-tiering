@@ -66,6 +66,9 @@ def _assert_effective_ceph_config(cluster, daemon, expected_osd: int, expected_m
         line for line in daemon.stderr_text().splitlines() if "effective ceph config" in line
     ]
     assert stderr_lines, "expected 'effective ceph config' line in daemon stderr"
+    assert "effective ceph config" not in daemon.stdout_path.read_text(errors="replace")
+    assert any(ev.get("event") == "ready" for ev in daemon.events())
+    assert '"event":"ready"' not in daemon.stderr_text()
     eff_line = stderr_lines[0]
     expected_tokens = (
         "rgw_cache_enabled=false",

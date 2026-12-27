@@ -86,8 +86,8 @@ int wait_for_signal_with_metrics(const sigset_t& mask, tiering::ingress::Manager
     const tiering::SteadyTime now = clock.steady_now();
     if (now >= next_metrics) {
       mgr.update_pipeline_metrics();
-      metrics.log_summary(clock.now(), std::cerr);
-      std::cerr.flush();
+      metrics.log_summary(clock.now(), std::cout);
+      std::cout.flush();
       next_metrics = tiering::deadline_after(now, kMetricsInterval);
     }
 
@@ -277,8 +277,8 @@ int main(int argc, char** argv) {
   cluster.reset();
   mgr.release_process_lock();
 
-  metrics.log_summary(clock.now(), std::cerr);
-  std::cerr.flush();
+  metrics.log_summary(clock.now(), std::cout);
+  std::cout.flush();
 
   if (!stop_res.drain_completed || stop_res.error.has_value()) {
     const std::string_view reason =

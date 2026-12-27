@@ -119,5 +119,5 @@ flowchart LR
 - **No backpressure to RGW.** Full socket buffers, full `events` queues, full `active` maps, and
   exhausted handoff budgets all drop events rather than blocking S3 requests.
 - **Parked worker requires restart.** A parked flush worker stays parked until the process stops.
-- **Single-line metrics only on stderr.** Summaries are written every 10 seconds to stderr (not
-  configurable).
+- **Single-line metrics only on stdout.** Summaries are written every 10 seconds to stdout (not
+  configurable). A forced exit skips the final one.
