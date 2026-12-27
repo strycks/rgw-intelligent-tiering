@@ -57,6 +57,7 @@ report.md
 ## Further documentation
 
 - Architecture overview: [`docs/design/architecture.md`](../docs/design/architecture.md)
+- Simulator design: [`docs/design/simulator.md`](../docs/design/simulator.md)
 - Release benchmark against Go: [`docs/design/simulator-benchmark.md`](../docs/design/simulator-benchmark.md)
 - Trace compression differences: [`docs/adr/0003-trace-gzip-compression.md`](../docs/adr/0003-trace-gzip-compression.md)
 - Manifest v4 format: [`docs/adr/0007-simulator-manifest-v4.md`](../docs/adr/0007-simulator-manifest-v4.md)
