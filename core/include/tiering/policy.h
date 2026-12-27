@@ -67,7 +67,7 @@ int desired_tier(const Policy& policy, double score);
 // Adds n >= 0 days to today with int64 overflow checking.
 Result<std::int64_t> add_days(std::int64_t today, std::int64_t n);
 
-// Projects the next evaluation day via binary search using go_pow.
+// Projects the next evaluation day via binary search using std::pow.
 // Returns an empty optional when the tier's min_score is 0 (no further schedule needed).
 Result<std::optional<std::int64_t>> next_eval_day(const Policy& policy, double score, int tier_idx,
                                                   std::int64_t today);

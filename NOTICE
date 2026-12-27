@@ -15,24 +15,13 @@ src/rgw/radosgw-admin/radosgw-admin.cc (v21.2.2).
 Copyright (C) 2025 IBM
 See Ceph's COPYING and COPYING-LGPL2.1 for licensing terms.
 
-core/src/go_math.cc
+core/src/go_json.cc
 -------------------
 
-Adapted from the Go standard library (go1.26.6, linux/amd64):
-  - src/math/pow.go
-  - src/math/frexp.go
-  - src/math/ldexp.go
-  - src/math/modf.go
-  - src/math/mod.go
-  - src/math/sin.go
-  - src/math/lgamma.go
-  - src/math/log.go and src/math/log_amd64.s
-  - src/math/log1p.go (FreeBSD s_log1p.c, SunPro notice below)
-  - src/math/exp_amd64.s
+Formatting and escaping rules follow Go's standard library (go1.26.6):
+  - src/encoding/json/encode.go
 
-Copyright 2009 The Go Authors. All rights reserved.
 Copyright 2010 The Go Authors. All rights reserved.
-Copyright 2011 The Go Authors. All rights reserved.
 Use of this source code is governed by a BSD-style license:
 
   Redistribution and use in source and binary forms, with or without
@@ -60,35 +49,6 @@ Use of this source code is governed by a BSD-style license:
   THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
   (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-The logarithm polynomial constants in src/math/log.go and src/math/log_amd64.s
-originate from FreeBSD's lib/msun/src/e_log.c:
-
-  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-
-  Developed at SunPro, a Sun Microsystems, Inc. business.
-  Permission to use, copy, modify, and distribute this
-  software is freely granted, provided that this notice
-  is preserved.
-
-The exponential approximation constants and method in src/math/exp_amd64.s
-originate from Naoki Shibata's SLEEF implementation (placed in the public domain).
-
-The sine and cosine polynomial constants in src/math/sin.go originate from the
-Cephes Math Library:
-
-  Cephes Math Library Release 2.8: June, 2000
-  Copyright 1984, 1987, 1989, 1992, 2000 by Stephen L. Moshier
-
-The logarithm of the gamma function in src/math/lgamma.go originates from
-FreeBSD's lib/msun/src/e_lgamma_r.c (SunPro copyright notice above).
-
-core/src/go_json.cc
--------------------
-
-Formatting and escaping rules follow Go's standard library (go1.26.6):
-  - src/encoding/json/encode.go (BSD-3-Clause notice above)
-Copyright 2010 The Go Authors. All rights reserved.
 
 algo/src/go_rand.cc
 -------------------

@@ -10,7 +10,6 @@
 
 #include "tiering/algo/go_rand.h"
 #include "tiering/error.h"
-#include "tiering/go_math.h"
 
 namespace tiering::algo {
 namespace {
@@ -33,7 +32,7 @@ Result<std::int64_t> sample_poisson(double lam, GoRand& rng) {
   }
   if (lam < 30.0) {
     // Knuth's algorithm.
-    const double l = go_exp(-lam);
+    const double l = std::exp(-lam);
     std::int64_t k = 0;
     double p = 1.0;
     for (;;) {
@@ -63,9 +62,9 @@ Result<std::int64_t> sample_poisson(double lam, GoRand& rng) {
     if (k < 0.0 || (us < 0.013 && v > us)) {
       continue;
     }
-    const double lhs = go_log(v * alpha / (a / (us * us) + b));
-    const double lg = go_lgamma(k + 1.0).lgamma;
-    const double rhs = -smam + k * go_log(smam) - lg;
+    const double lhs = std::log(v * alpha / (a / (us * us) + b));
+    const double lg = std::lgamma(k + 1.0);
+    const double rhs = -smam + k * std::log(smam) - lg;
     if (lhs <= rhs) {
       return checked_to_int64(k, "poisson");
     }
@@ -74,7 +73,7 @@ Result<std::int64_t> sample_poisson(double lam, GoRand& rng) {
 
 double sample_lognormal(double mu, double sigma, GoRand& rng) noexcept {
   const double z = rng.norm_float64();
-  return go_exp(mu + sigma * z);
+  return std::exp(mu + sigma * z);
 }
 
 double sample_pareto(double xm, double alpha, GoRand& rng) noexcept {
@@ -82,7 +81,7 @@ double sample_pareto(double xm, double alpha, GoRand& rng) noexcept {
   while (u >= 1.0) {
     u = rng.float64();
   }
-  return xm / go_pow(1.0 - u, 1.0 / alpha);
+  return xm / std::pow(1.0 - u, 1.0 / alpha);
 }
 
 Result<std::int64_t> sample_geometric(double mean, GoRand& rng) {
@@ -90,7 +89,7 @@ Result<std::int64_t> sample_geometric(double mean, GoRand& rng) {
     return std::int64_t{1};
   }
   const double p = 1.0 / mean;
-  const double denom = go_log(1.0 - p);
+  const double denom = std::log(1.0 - p);
   if (denom == 0.0) {
     return fail(ErrorKind::kInvalid, "geometric mean is too large for float64 precision");
   }
@@ -98,7 +97,7 @@ Result<std::int64_t> sample_geometric(double mean, GoRand& rng) {
   while (u <= 0.0 || u >= 1.0) {
     u = rng.float64();
   }
-  const double raw = std::floor(go_log(1.0 - u) / denom);
+  const double raw = std::floor(std::log(1.0 - u) / denom);
   const auto offset = checked_to_int64(raw, "geometric");
   if (!offset) {
     return std::unexpected(offset.error());

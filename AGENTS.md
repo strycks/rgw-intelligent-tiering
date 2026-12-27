@@ -24,7 +24,9 @@ Directories appear when their component starts. Unit tests live in `<component>/
 
 - Wire packets, OMAP formats, config keys, metric names, log fields and CLI commands stay identical.
   Record any deliberate difference in `docs/adr/`.
-- Golden vectors from the Go version must match byte for byte.
+- Wire, OMAP, and JSON formatting golden vectors match byte for byte. EWMA vectors match within
+  `1e-13` up to 100000 days and `5e-11` above. Tiny sweep JSON comparisons use `1e-14` relative
+  tolerance on fractional numbers. See `docs/adr/0010-native-math-and-random.md`.
 - Port the behavior, not the lines: use C++ idioms, keep module names.
 
 ## Code
@@ -35,7 +37,7 @@ Directories appear when their component starts. Unit tests live in `<component>/
 - Own threads with `std::jthread` and stop them through `std::stop_token`. Every queue is bounded.
 - RAII for every resource. No raw `new` or `delete`, no detached threads, no global mutable state.
 - Inject clocks, sleeps, random sources and stores so tests are deterministic.
-- `algo` and `core` build with `-ffp-contract=off`, because results must match Go bit for bit.
+- `algo` and `core` build with `-ffp-contract=off` (see `docs/adr/0010-native-math-and-random.md`).
 - Formatting is `clang-format`; warnings are errors. `clang-tidy` must be clean for changed files.
 
 ## Tidiness

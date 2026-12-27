@@ -6,7 +6,6 @@
 #include <cstdint>
 
 #include "tiering/error.h"
-#include "tiering/go_math.h"
 
 namespace tiering {
 
@@ -24,7 +23,7 @@ Result<double> ewma_update(double prev, std::int64_t delta, std::int64_t k, doub
     return fail(ErrorKind::kInvalid, "ewma previous score must be finite and >= 0", EINVAL);
   }
 
-  const double decay = go_pow(1.0 - alpha, static_cast<double>(k));
+  const double decay = std::pow(1.0 - alpha, static_cast<double>(k));
   const double score = alpha * static_cast<double>(delta) + decay * prev;
 
   if (std::isnan(score) || std::isinf(score) || score < 0.0) {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -20,7 +21,6 @@
 #include "tiering/clock.h"
 #include "tiering/error.h"
 #include "tiering/ewma.h"
-#include "tiering/go_math.h"
 #include "tiering/policy.h"
 #include "tiering/rados_names.h"
 #include "tiering/storage_key.h"
@@ -342,7 +342,7 @@ Worker::Evaluation Worker::score(Task& t, const ObjectSnapshot& object) {
   // Without live state, decay from the schedule day rather than treating accesses as arriving
   // right before today.
   if (fresh && t.job().day >= 0 && t.job().day < l.today - 1) {
-    *value *= go_pow(1 - policy.ewma_alpha, static_cast<double>(l.today - 1 - t.job().day));
+    *value *= std::pow(1 - policy.ewma_alpha, static_cast<double>(l.today - 1 - t.job().day));
   }
   l.score_after = *value;
 

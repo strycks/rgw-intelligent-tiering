@@ -33,7 +33,6 @@
 #include "tiering/algo/go_rand.h"
 #include "tiering/algo/trace.h"
 #include "tiering/error.h"
-#include "tiering/go_math.h"
 
 namespace tiering::algo {
 namespace {
@@ -253,9 +252,11 @@ TEST(Dist, MatchesGoGoldenVectorsBitForBit) {
       const double mu = std::bit_cast<double>(mu_b);
       const double sigma = std::bit_cast<double>(sigma_b);
       for (std::size_t i = 0; i < count; ++i) {
-        std::uint64_t expected = 0;
-        ASSERT_TRUE(ss >> std::hex >> expected) << line;
-        EXPECT_EQ(std::bit_cast<std::uint64_t>(sample_lognormal(mu, sigma, rng)), expected)
+        std::uint64_t expected_bits = 0;
+        ASSERT_TRUE(ss >> std::hex >> expected_bits) << line;
+        const double expected = std::bit_cast<double>(expected_bits);
+        const double got = sample_lognormal(mu, sigma, rng);
+        EXPECT_LE(std::fabs(got - expected), 1e-11 * std::fabs(expected))
             << "Lognormal mismatch at " << i << ": " << line;
       }
     } else if (kind == 'A') {
@@ -266,9 +267,11 @@ TEST(Dist, MatchesGoGoldenVectorsBitForBit) {
       const double xm = std::bit_cast<double>(xm_b);
       const double alpha = std::bit_cast<double>(alpha_b);
       for (std::size_t i = 0; i < count; ++i) {
-        std::uint64_t expected = 0;
-        ASSERT_TRUE(ss >> std::hex >> expected) << line;
-        EXPECT_EQ(std::bit_cast<std::uint64_t>(sample_pareto(xm, alpha, rng)), expected)
+        std::uint64_t expected_bits = 0;
+        ASSERT_TRUE(ss >> std::hex >> expected_bits) << line;
+        const double expected = std::bit_cast<double>(expected_bits);
+        const double got = sample_pareto(xm, alpha, rng);
+        EXPECT_LE(std::fabs(got - expected), 1e-11 * std::fabs(expected))
             << "Pareto mismatch at " << i << ": " << line;
       }
     } else if (kind == 'G') {
@@ -429,8 +432,8 @@ TEST(Gen, ZipfPopularitySlopeMatchesMinusOne) {
     if (reads[r - 1] <= 0.0) {
       continue;
     }
-    const double x = go_log(static_cast<double>(r));
-    const double y = go_log(reads[r - 1]);
+    const double x = std::log(static_cast<double>(r));
+    const double y = std::log(reads[r - 1]);
     sx += x;
     sy += y;
     sxy += x * y;

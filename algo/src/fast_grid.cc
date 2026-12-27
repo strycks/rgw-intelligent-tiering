@@ -14,7 +14,6 @@
 #include "tiering/algo/fast.h"
 #include "tiering/error.h"
 #include "tiering/ewma.h"
-#include "tiering/go_math.h"
 #include "tiering/policy.h"
 
 namespace tiering::algo::fast {
@@ -37,7 +36,7 @@ Result<std::vector<double>> build_theta_grid(const ThetaGridConfig& cfg, const P
   if (ratio == 1) {
     return fail(ErrorKind::kInvalid, "rel_step too small");
   }
-  const double steps = (go_log(cfg.max) - go_log(cfg.min)) / go_log1p(cfg.rel_step);
+  const double steps = (std::log(cfg.max) - std::log(cfg.min)) / std::log1p(cfg.rel_step);
   if (steps + 1 > static_cast<double>(cfg.max_points)) {
     return fail(ErrorKind::kInvalid,
                 std::format("theta grid would need >= {:.0f} points, max_points {}",
@@ -59,7 +58,7 @@ Result<std::vector<double>> build_theta_grid(const ThetaGridConfig& cfg, const P
   }
   grid.reserve(last + 1);
   for (std::size_t k = 0; k <= last; ++k) {
-    double value = cfg.min * go_pow(ratio, static_cast<double>(k));
+    double value = cfg.min * std::pow(ratio, static_cast<double>(k));
     if (k && !(value > grid.back())) {
       return fail(ErrorKind::kInvalid, std::format("theta grid does not increase at k={}", k));
     }

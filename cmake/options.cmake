@@ -6,7 +6,7 @@ option(TIERING_FAULT_HOOKS "Compile in agent fault injection hooks" OFF)
 add_library(tiering_options INTERFACE)
 target_compile_options(tiering_options INTERFACE
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
-  # Floating-point results must not depend on fused multiply-add.
+  # Disable fused multiply-add contraction (see docs/adr/0010-native-math-and-random.md).
   -ffp-contract=off)
 
 if(TIERING_SANITIZE)

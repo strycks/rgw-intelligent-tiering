@@ -8,13 +8,12 @@
 #include "tiering/algo/go_rand.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-
-#include "tiering/go_math.h"
 
 namespace tiering::algo {
 namespace {
@@ -190,8 +189,8 @@ double GoRand::norm_float64() noexcept {
     if (i == 0) {
       double tx = 0.0;
       for (;;) {
-        tx = -go_log(float64()) * (1.0 / kRn);
-        const double ty = -go_log(float64());
+        tx = -std::log(float64()) * (1.0 / kRn);
+        const double ty = -std::log(float64());
         if (ty + ty >= tx * tx) {
           break;
         }
@@ -199,7 +198,7 @@ double GoRand::norm_float64() noexcept {
       return j > 0 ? (kRn + tx) : (-kRn - tx);
     }
     if (kFn[i] + static_cast<float>(float64()) * (kFn[i - 1] - kFn[i]) <
-        static_cast<float>(go_exp(-0.5 * x * x))) {
+        static_cast<float>(std::exp(-0.5 * x * x))) {
       return x;
     }
   }

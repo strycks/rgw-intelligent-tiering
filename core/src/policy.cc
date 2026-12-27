@@ -17,7 +17,6 @@
 
 #include "tiering/error.h"
 #include "tiering/go_json.h"
-#include "tiering/go_math.h"
 #include "tiering/storage_key.h"
 #include "tiering/transition.h"
 
@@ -183,7 +182,7 @@ Result<std::optional<std::int64_t>> next_eval_day(const Policy& policy, double s
   const std::int64_t horizon = policy.max_eval_horizon_days;
   const double q = 1.0 - policy.ewma_alpha;
   const auto pred = [&](std::int64_t k) {
-    return score * go_pow(q, static_cast<double>(k)) < theta;
+    return score * std::pow(q, static_cast<double>(k)) < theta;
   };
 
   if (!pred(horizon)) {

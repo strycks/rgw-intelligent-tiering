@@ -10,22 +10,22 @@
 #include "tiering/algo/artifact.h"
 #include "tiering/algo/config.h"
 #include "tiering/algo/fast.h"
-#include "tiering/go_math.h"
 #include "tiering/policy.h"
 
 namespace tiering::algo::fast {
-TEST(FastGrid, AcceptsExactPointBudgetWithGoLogarithm) {
+TEST(FastGrid, ChecksPointBudgetClearlyInsideAndOutside) {
   Policy policy;
   policy.tiers = {{"T0", {}, 1}, {"T1", {}, 0}};
-  auto grid = build_theta_grid({1, 11079995906.933434, .5881473417167159, 51, {}}, policy);
-  ASSERT_TRUE(grid);
-  EXPECT_EQ(grid->size(), 51U);
+  auto inside = build_theta_grid({1, 600000000.0, .5, 51, {}}, policy);
+  ASSERT_TRUE(inside);
+  EXPECT_EQ(inside->size(), 51U);
+  EXPECT_FALSE(build_theta_grid({1, 600000000.0, .5, 50, {}}, policy));
 }
 
 TEST(FastGrid, ChecksThreeTierBudgetBeforeGeneratingPoints) {
   Policy policy;
   policy.tiers.resize(3);
-  auto boundary = build_theta_grid({1, go_pow(1.001, 2048), .001, 3000, {}}, policy);
+  auto boundary = build_theta_grid({1, std::pow(1.001, 2048), .001, 3000, {}}, policy);
   ASSERT_FALSE(boundary);
   EXPECT_EQ(boundary.error().message, "theta grid size squared 4198401 exceeds 4,194,304 for T=3");
   // Generating these powers first would overflow and fail the monotonicity check.

@@ -31,7 +31,6 @@
 #include "tiering/algo/cost.h"
 #include "tiering/algo/fast.h"
 #include "tiering/error.h"
-#include "tiering/go_math.h"
 #include "tiering/policy.h"
 
 namespace tiering::algo::fast {
@@ -272,7 +271,7 @@ std::vector<double> refine(const std::vector<AlphaArtifact>& tested, const Exper
   auto between = [&](double star, double neighbor) {
     for (std::int64_t i = 0; i < exp.refine_points; ++i) {
       double p = static_cast<double>(i + 1) / (static_cast<double>(exp.refine_points) + 1);
-      double a = star * go_pow(neighbor / star, p);
+      double a = star * std::pow(neighbor / star, p);
       if (!(a > 0 && a < 1)) {
         continue;
       }

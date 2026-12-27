@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <cerrno>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -13,7 +14,6 @@
 #include <vector>
 
 #include "test_helpers.h"
-#include "tiering/go_math.h"
 #include "tiering/transition.h"
 
 namespace tiering {
@@ -330,7 +330,7 @@ TEST(Policy, SatisfiesBinarySearchInvariantOnNextEvalDayEdgeCases) {
     const double theta = tc.policy.tiers[static_cast<std::size_t>(tc.tier_idx)].min_score;
     const double q = 1.0 - tc.policy.ewma_alpha;
     const auto pred = [&](std::int64_t k) {
-      return tc.score * go_pow(q, static_cast<double>(k)) < theta;
+      return tc.score * std::pow(q, static_cast<double>(k)) < theta;
     };
 
     const std::int64_t next_day = *maybe_day;

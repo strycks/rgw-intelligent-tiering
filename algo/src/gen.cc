@@ -30,7 +30,6 @@
 #include "tiering/error.h"
 #include "tiering/file_io.h"
 #include "tiering/go_json.h"
-#include "tiering/go_math.h"
 #include "tiering/strict_json.h"
 
 namespace tiering::algo {
@@ -508,7 +507,7 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
   // Compute Zipf normalization in O(1) memory using the exact same summation order as Go.
   double norm_const = 0.0;
   for (std::int64_t i = 1; i <= cfg.n_objects; ++i) {
-    norm_const += 1.0 / go_pow(static_cast<double>(i), cfg.zipf_s);
+    norm_const += 1.0 / std::pow(static_cast<double>(i), cfg.zipf_s);
   }
 
   // std::map keeps class names sorted lexicographically, matching Go's sort.Slice.
@@ -552,7 +551,7 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
   for (std::int64_t i = 0; i < cfg.n_objects; ++i) {
     const std::string obj_id = format_object_id(i);
     GoRand rng(static_cast<std::uint64_t>(cfg.seed), static_cast<std::uint64_t>(i));
-    const double p_i = (1.0 / go_pow(static_cast<double>(i + 1), cfg.zipf_s)) / norm_const;
+    const double p_i = (1.0 / std::pow(static_cast<double>(i + 1), cfg.zipf_s)) / norm_const;
     const double base_i = cfg.total_reads_per_day * p_i;
     const std::string& class_name = pick_weighted(class_items, total_class_weight, rng);
 
@@ -606,7 +605,7 @@ Result<TraceMeta> generate_trace(const GeneratorConfig& cfg, std::string_view cf
       double shape = 1.0;
       if (class_name == "decay" || class_name == "write_once") {
         if (tau > 0.0) {
-          shape = go_exp(-static_cast<double>(d) / tau);
+          shape = std::exp(-static_cast<double>(d) / tau);
         }
       } else if (class_name == "periodic") {
         shape = ((d - phase) % period == 0) ? peak_mult : off_mult;

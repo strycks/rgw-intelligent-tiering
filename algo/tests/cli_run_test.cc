@@ -2,9 +2,7 @@
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <zlib.h>
 
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -14,6 +12,7 @@
 #include <vector>
 
 #include "cli_test_helpers.h"
+#include "json_compare.h"
 #include "temp_dir.h"
 #include "tiering/algo/aggregate.h"
 #include "tiering/algo/artifact.h"
@@ -28,25 +27,6 @@ using cli_test::read_bytes;
 using cli_test::run_sim;
 using cli_test::write_bytes;
 using cli_test::write_minimal_gen_exp;
-
-std::string gunzip_bytes(const std::filesystem::path& path) {
-  gzFile gz = ::gzopen(path.c_str(), "rb");
-  EXPECT_NE(gz, nullptr) << path;
-  if (gz == nullptr) {
-    return {};
-  }
-  std::string out;
-  char buf[4096];
-  for (;;) {
-    const int n = ::gzread(gz, buf, sizeof(buf));
-    if (n <= 0) {
-      break;
-    }
-    out.append(buf, static_cast<std::size_t>(n));
-  }
-  ::gzclose(gz);
-  return out;
-}
 
 TEST(CliRun, KeepsCategoriesIndependentAndOrderInvariant) {
   TempDir dir("cat01");
@@ -330,8 +310,6 @@ TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
        "0b2b590a4bba5d93646ca597c5da2c7a3cb118bc168931fd8059e35030684b8d"},
       {"categories/128KiB/recency.json",
        "1e082a8453d6daabed6238b33c7544c87d58716f4430f0565b942a03cf56f995"},
-      {"categories/128KiB/sweep.json",
-       "0d1a51b8ba6fb253c7794ac927b3bd7a604bd2440af1f9cbc46c269b9a12454f"},
       {"categories/4KiB/full.json",
        "f115dce8e43e0188c245c0427bae55798034f425245d11765bcc2df8a0131531"},
       {"categories/4KiB/opt.json",
@@ -342,8 +320,6 @@ TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
        "0b2b590a4bba5d93646ca597c5da2c7a3cb118bc168931fd8059e35030684b8d"},
       {"categories/4KiB/recency.json",
        "4346892ca1dc45e2344c2188121d32f898b806274fce485a04cc7f2ad154e400"},
-      {"categories/4KiB/sweep.json",
-       "f4785437c4ceb6dbef345528ce4303709fdf0028aeada5ec34df5705ccb82e05"},
       {"logs/128KiB/opt.log", "cb0db16c521acc26b70f5cda4bc74703d631dd05ce775fd4e3e95a525f654b83"},
       {"logs/128KiB/propose.log",
        "35743a383c4cdd945c9bf29a5227f590d5c14df42726d4ea88d700e4b676e32c"},
@@ -364,9 +340,16 @@ TEST(CliRun, TinyExperimentMatchesGoAndSingleSteps) {
   for (const auto& [rel, expected] : go_sha256) {
     EXPECT_EQ(file_sha256(out / rel).value(), expected) << rel;
   }
+  // Go's math.Pow differs from std::pow in the last digits of theta_grid (max observed < 1e-15).
+  for (const std::string cat : {"128KiB", "4KiB"}) {
+    SCOPED_TRACE(cat);
+    const std::string golden = TIERING_ALGO_FIXTURE_DIR "/go_tiny_run/" + cat + "_sweep.json.gz";
+    test_util::expect_json_gz_near(read_bytes(out / "categories" / cat / "sweep.json"), golden,
+                                   1e-14);
+  }
 
   const auto trace_gz = out / "trace" / "trace.csv.gz";
-  EXPECT_EQ(bytes_sha256(gunzip_bytes(trace_gz)).value(),
+  EXPECT_EQ(bytes_sha256(test_util::gunzip_bytes(trace_gz)).value(),
             "81bad566b79e58cf003a53108ab28f5ec0520a46f24d55e97b43639176191d51");
   const auto gz_sha = file_sha256(trace_gz).value();
   auto man = read_artifact<ManifestData>(out / "manifest.json", kSchemaManifestV4).value();

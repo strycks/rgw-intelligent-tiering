@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "json_compare.h"
 #include "temp_dir.h"
 #include "tiering/algo/aggregate.h"
 #include "tiering/algo/artifact.h"
@@ -58,8 +59,11 @@ TEST(SweepExamples, TinyTraceMatchesGoThroughFullSimulation) {
   auto result = sweep(data, model, policy, 0, windows, grid, exp, &opt).value();
   result.schema = kSchemaSweepV3;
   result.category = {category.name, category.size_bytes};
-  compare_example(result, "f4785437c4ceb6dbef345528ce4303709fdf0028aeada5ec34df5705ccb82e05",
-                  "tiny-sweep.json");
+  auto sweep_bytes = encode_artifact(result);
+  ASSERT_TRUE(sweep_bytes) << sweep_bytes.error().message;
+  // Go's math.Pow differs from std::pow in the last digits of theta_grid (max observed < 1e-15).
+  test_util::expect_json_gz_near(*sweep_bytes,
+                                 TIERING_ALGO_FIXTURE_DIR "/go_tiny_run/4KiB_sweep.json.gz", 1e-14);
   auto full =
       execute_simulate(exp, data, model, policy, windows, result, opt, {}, category).value();
   compare_example(full, "f115dce8e43e0188c245c0427bae55798034f425245d11765bcc2df8a0131531",
